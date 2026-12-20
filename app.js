@@ -4,7 +4,7 @@ const ic=f=>`<img src="assets/${f}" alt="" class="cur-ic">`;
 const CR=ic('credits.png'),AM=ic('upcreds.png'),HC=ic('hypercredits.png');
 const Z=[0,0],add=(a,b)=>[a[0]+b[0],a[1]+b[1]],sumP=a=>a.reduce(add,Z),$=s=>document.querySelector(s),
 fmt=n=>Math.round(n).toLocaleString((LANG_META[S.lang]||LANG_META.en).locale),esc=s=>s.replace(/[&<>\"']/g,c=>'&#'+c.charCodeAt(0)+';');
-const def=()=>({tab:0,chars:[],ops:Object.fromEntries(Object.keys(OPS).map(k=>[k,{own:+!OPS[k].price,lvl:1,tgt:30,done:0,sk:[0,0,0,0],fav:0}])),lg:{cur:0,tgt:54900,max:0},act:SIM.act,stats:{min:SIM.min,win:SIM.win,tw:SIM.tw,tl:SIM.tl},bpl:1,bps:0,bpr:0,bpc:null,cols:3,res:[0,0,0],inc:{ch:1,op:1},lang:detectLang()});
+const def=()=>({tab:0,chars:[],ops:Object.fromEntries(Object.keys(OPS).map(k=>[k,{own:+!OPS[k].price,lvl:1,tgt:30,done:0,sk:[0,0,0,0],fav:0}])),act:SIM.act,stats:{min:SIM.min},bpl:1,bps:0,bpr:0,bpc:null,cols:3,res:[0,0,0],inc:{ch:1,op:1},lang:detectLang()});
 let S;try{S={...def(),...JSON.parse(localStorage.getItem(KEY))}}catch{S=def()}
 const fixS=()=>S.chars.forEach(c=>{if(c.fav===undefined)c.fav=1;if(!Array.isArray(c.mods)||c.mods.length!==MODS.length)c.mods=[0,0,0,0,0];const tg=Math.min(20,Math.max(c.tgt||20,c.lvl||1));if(!c.m3){const mt=Number.isFinite(c.mt)?Math.min(MODS.length,Math.max(0,Math.round(c.mt))):MODS.length;c.mods=MODS.map((m,i)=>c.mods[i]===1&&c.lvl>=m[0]?1:(i<mt&&m[0]<=tg?2:0));delete c.mt;c.m3=1}else{c.mods=MODS.map((m,i)=>{const v=c.mods[i];if(m[0]>tg)return 0;if(v===1)return c.lvl>=m[0]?1:2;return v===2?2:0})}});fixS();   // chars créés avant les favoris / modules à 3 états (0 = ignoré, 1 = acquis, 2 = à acheter)
 const RES_MAX=999999999;   // plafond de saisie des ressources actuelles (évite débordements de mise en page et pertes de précision)
@@ -12,13 +12,13 @@ const clampRes=v=>Math.min(RES_MAX,Math.max(0,Math.floor(+v||0)));
 const fixRes=()=>{S.res=Array.isArray(S.res)&&S.res.length===3?S.res.map(clampRes):[0,0,0]};fixRes();
 const fixInc=()=>{const i=S.inc||{};S.inc={ch:i.ch===0?0:1,op:i.op===0?0:1}};fixInc();   // dépenses incluses dans le pronostic (1 = oui) ; anciennes sauvegardes : tout inclus
 const fixLang=()=>{if(!LANG_META.hasOwnProperty(S.lang))S.lang=detectLang()};fixLang();   // langue invalide ou absente : langue du navigateur
-const fixLg=()=>{const l=S.lg||{},cur=Math.max(0,Math.round(+l.cur||0)),tgt=Math.max(0,Math.round(l.tgt!=null?+l.tgt:54900)),max=Math.max(cur,Math.round(+l.max||0));S.lg={cur,tgt,max}};fixLg();
+const fixStats=()=>{delete S.lg;const m=S.stats&&S.stats.min;S.stats={min:(typeof m==='number'&&m>=0)?m:SIM.min}};fixStats();   // anciennes sauvegardes : retire la Ligue et les stats victoires/trophées
 const newId=()=>{let i=Date.now();while(S.chars.some(c=>c.id===i))i++;return i};
 const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch{}};
 const go=()=>{save();render()};
 let D={lvl:1,mods:[2,2,2,2,2],img:null,ind:'',cls:''};
 let P=null;   // brouillon d'un char de la boutique en cours de configuration (non sauvegardé)
-let UI={m:null,t:{h:false,o:false,l:false,s:false,a:false,c:false,f:false},g:{philo:false,favs:false,math:false},f:{h:{o:false,ind:[],cls:[]},c:{o:false,ind:[],cls:[]}}};   // état d'affichage (fenêtre ouverte / sections dépliées), non sauvegardé
+let UI={m:null,t:{h:false,o:false,s:false,a:false,c:false,f:false},g:{philo:false,favs:false,math:false},f:{h:{o:false,ind:[],cls:[]},c:{o:false,ind:[],cls:[]}}};   // état d'affichage (fenêtre ouverte / sections dépliées), non sauvegardé
 
 /* row : accepte [Crédits, Crédits d'amél., Hypercrédits] ; les HC ne s'affichent que s'ils sont > 0 */
 const row=(l,v,b)=>{const p=[];if(v[0]||(!v[1]&&!v[2]))p.push(fmt(v[0])+' '+CR);if(v[1])p.push(fmt(v[1])+' '+AM);if(v[2])p.push(fmt(v[2])+' '+HC);return `<div class="flex justify-between gap-2 ${b?'text-mand font-bold':''}"><span>${l}</span><span class="text-right">${p.join(' · ')}</span></div>`};
@@ -58,19 +58,11 @@ const bpRest=()=>bpSum(r=>r[0]>S.bpl);
 const bpGot=()=>withV2(bpSum(r=>r[0]<=S.bpl),S.bps);
 
 /* ---- Rythme de jeu & quota de farm ---- */
-const dec=(n,d)=>n.toFixed(d).replace('.',',');
 const gs=k=>S.stats[k]??SIM[k];
-const winR=()=>Math.min(100,Math.max(0,gs('win')))/100;
-const avgTr=()=>winR()*gs('tw')-(1-winR())*gs('tl');
 const matchMin=()=>gs('min')+SIM.extra;   // durée du match + temps hors combat (non paramétrable)
-const perDay=()=>S.act*avgTr();
 const crDay=()=>Math.min(DAILY_CAP,S.act*CR_PER_FIGHT);
 const capHit=()=>S.act*CR_PER_FIGHT>=DAILY_CAP;
-const daysToTarget=()=>{const pd=perDay();return pd>0?Math.ceil(Math.max(0,S.lg.tgt-S.lg.cur)/pd):null};
 
-/* ---- Ligue : récompenses obtenues en montant jusqu'à T trophées (au-delà du record S.lg.max déjà validé) ---- */
-const lgGain=(T,c=S.lg.tgt)=>{const e=Math.min(T,c);return sumP(TROPHY_LEAGUE_REWARDS.filter(r=>r[0]>S.lg.max&&r[0]<=e).map(r=>[r[1],r[2]]))};
-function proj(d){const gain=Math.min(Math.max(0,S.lg.tgt-S.lg.cur),perDay()*d),end=S.lg.cur+gain;return{gain,end,v:lgGain(end)}}
 
 /* ---- Battle Pass : réinitialisation le 1er jeudi du mois à 9h UTC+0 + rectification manuelle ---- */
 const MAXD=3650,MAXACT=99;
@@ -109,10 +101,9 @@ return{cumArr,vip1Arr,vip2Arr,kArr,stArr}}
 /* ---- Bilan : simulation jour par jour jusqu'à couvrir les dépenses (Crédits, Crédits d'amél. ET Hypercrédits) ---- */
 const perms=a=>a.length<=1?[a]:a.flatMap((v,i)=>perms([...a.slice(0,i),...a.slice(i+1)]).map(p=>[v,...p]));
 function calc(){
-const allMax=opsAllMax(),h=hangar(),dop=allMax?[0,0,0]:opNeed(),dcx=S.inc.ch?h.T:Z,dpx=(!allMax&&S.inc.op)?dop:[0,0,0],need=[dcx[0]+dpx[0],dcx[1]+dpx[1],dpx[2]],f=S.act,b=crDay(),pd=perDay(),cur=S.lg.cur,tr=avgTr(),res=S.res;
+const allMax=opsAllMax(),h=hangar(),dop=allMax?[0,0,0]:opNeed(),dcx=S.inc.ch?h.T:Z,dpx=(!allMax&&S.inc.op)?dop:[0,0,0],need=[dcx[0]+dpx[0],dcx[1]+dpx[1],dpx[2]],f=S.act,b=crDay(),res=S.res;
 const ownKeys=allMax?[]:owned();
-const lgA=t=>lgGain(cur+pd*t,1/0);
-const rs=resetDays(Date.now()),sim=bpRun(rs),dT=daysToTarget();
+const rs=resetDays(Date.now()),sim=bpRun(rs);
 function runOrder(keys){
 const stp=[];keys.forEach(key=>{const p=S.ops[key],t=tgtOf(p);for(let lv=p.lvl;lv<t;lv++){const m=lv===p.lvl?Math.max(0,OP_MATCHES[lv-1]-(p.done||0)):OP_MATCHES[lv-1];stp.push([m,OP_REWARDS[lv]||Z])}});
 let acc=0;const stc=stp.map(([m,r])=>(acc+=m,[acc,r]));
@@ -120,18 +111,18 @@ const opN=n=>{let c=0,a=0;for(const s of stc){if(s[0]>n)break;c+=s[1][0];a+=s[1]
 const opAt=t=>opN(f*t);
 const dR=[null,null,null];
 for(let t=0;t<=MAXD;t++){
-const bpT=sim.cumArr[t],o=opAt(t),l=lgA(t),ok=[res[0]+b*t+o[0]+l[0]+bpT[0]>=need[0],res[1]+o[1]+l[1]+bpT[1]>=need[1],res[2]+bpT[2]>=need[2]];
+const bpT=sim.cumArr[t],o=opAt(t),ok=[res[0]+b*t+o[0]+bpT[0]>=need[0],res[1]+o[1]+bpT[1]>=need[1],res[2]+bpT[2]>=need[2]];
 for(let i=0;i<3;i++)if(dR[i]===null&&ok[i])dR[i]=t;
 if(dR.every(x=>x!==null))break}
 const D=dR.every(x=>x!==null)?Math.max(...dR):null;
 const Dd=D===null?MAXD:D;
-let farm=b*Dd,op=opAt(Dd),lg=lgA(Dd),bpFull=sim.cumArr[Dd],bpVip1=sim.vip1Arr[Dd],bpVip2=sim.vip2Arr[Dd],k=sim.kArr[Dd];
+let farm=b*Dd,op=opAt(Dd),bpFull=sim.cumArr[Dd],bpVip1=sim.vip1Arr[Dd],bpVip2=sim.vip2Arr[Dd],k=sim.kArr[Dd];
 let mS=0;
 if(D>=1){
 let{tier,xp,ss,vip,cum,vip1,vip2,k:kk}=sim.stArr[D-1];
 const n0=(D-1)*f,f0=(D-1)*b;
-const chk=m=>{const n=n0+m,fm=f0+Math.min(DAILY_CAP,m*CR_PER_FIGHT),o=opN(n),l=lgGain(cur+tr*n,1/0);
-return{fm,o,l,hit:res[0]+fm+o[0]+l[0]+cum[0]>=need[0]&&res[1]+o[1]+l[1]+cum[1]>=need[1]&&res[2]+cum[2]>=need[2]}};
+const chk=m=>{const n=n0+m,fm=f0+Math.min(DAILY_CAP,m*CR_PER_FIGHT),o=opN(n);
+return{fm,o,hit:res[0]+fm+o[0]+cum[0]>=need[0]&&res[1]+o[1]+cum[1]>=need[1]&&res[2]+cum[2]>=need[2]}};
 if(rs.includes(D)){tier=1;xp=0;ss=0;vip=S.bpr;[cum,vip1]=grantTier(BP_REWARDS.find(x=>x[0]===1),vip,cum,vip1);if(vip===2){cum=add3(cum,BP_V2);vip2=add3(vip2,BP_V2)}kk++}
 ss+=vip?BP_SEASON_MISSION_XP*BP_SEASON_MISSION_COUNT_VIP:BP_SEASON_MISSION_XP*BP_SEASON_MISSION_COUNT_F2P;
 const rate=vip?BP_SEASON_RATE_VIP:BP_SEASON_RATE_F2P;
@@ -145,12 +136,12 @@ xp+=g;
 while(tier<BP_MAX&&xp>=BP_XP_REQ[tier]){xp-=BP_XP_REQ[tier];tier++;[cum,vip1]=grantTier(BP_REWARDS.find(x=>x[0]===tier),vip,cum,vip1)}
 r=chk(m)}
 mS=m;
-farm=r.fm;op=r.o;lg=r.l;bpFull=cum;bpVip1=vip1;bpVip2=vip2;k=kk}
+farm=r.fm;op=r.o;bpFull=cum;bpVip1=vip1;bpVip2=vip2;k=kk}
 const bp=[bpFull[0]-bpVip1[0]-bpVip2[0],bpFull[1]-bpVip1[1]-bpVip2[1],bpFull[2]-bpVip1[2]-bpVip2[2]];
-const tot=[farm+bpFull[0]+lg[0]+op[0],bpFull[1]+lg[1]+op[1],bpFull[2]];
+const tot=[farm+bpFull[0]+op[0],bpFull[1]+op[1],bpFull[2]];
 const surplus=tot.map((x,i)=>Math.max(0,res[i]+x-need[i]));
 const Mtot=D===null?null:(D===0?0:(D-1)*f+mS);
-return{op,lg,bp,bpVip1,bpVip2,k,D,Dd,dR,Mtot,surplus,farm,tot}}
+return{op,bp,bpVip1,bpVip2,k,D,Dd,dR,Mtot,surplus,farm,tot}}
 let best=runOrder(ownKeys),bestFirst=null;
 if(!allMax){
 const activeOwned=Object.keys(OPS).filter(k=>S.ops[k].own&&S.ops[k].lvl<tgtOf(S.ops[k]));
@@ -163,7 +154,7 @@ const alt=runOrder([...ord,...rest]);
 const score=alt.Mtot===null?Infinity:alt.Mtot;
 if(score<bestM){bestM=score;best=alt;bestFirst=ord[0]}}}}
 const left=[Math.max(0,need[0]-res[0]),Math.max(0,need[1]-res[1]),Math.max(0,need[2]-res[2])];
-return{need,inc:S.inc,dc:h.T,dop,allMax,res,left,...best,b,dT,bestOp:bestFirst?opName(bestFirst):null,p:proj(dT||0)}}
+return{need,inc:S.inc,dc:h.T,dop,allMax,res,left,...best,b,bestOp:bestFirst?opName(bestFirst):null}}
 
 /* ---- Fenêtre modale (bulles du Hangar & édition combats) ---- */
 const openM=(t,id)=>{if(t==='p')P={key:id,lvl:1,mods:[2,2,2,2,2]};UI.m=t==='c'?{t:'c',id}:t==='p'?{t:'p'}:t==='i'?{t:'i'}:{t:'a'};render()};
@@ -199,19 +190,20 @@ if(UI.m.t==='a')body=addForm();
 else if(UI.m.t==='i')body=aboutHtml();
 else if(UI.m.t==='n')body=infoHtml(UI.m.k);
 else if(UI.m.t==='d')body=doneForm(UI.m.k);
+else if(UI.m.t==='r')body=resForm(UI.m.i);
 else if(UI.m.t==='p'){if(!P){UI.m=null;m.className='';m.innerHTML='';return}body=pCard()}
 else{const c=byId(UI.m.id);if(!c){UI.m=null;m.className='';m.innerHTML='';return}body=charCard(c)}
 m.className='open';
 let down=false;m.onpointerdown=e=>{down=e.target===m};m.onclick=e=>{const ok=down&&e.target===m;down=false;if(ok)closeM()};
 m.innerHTML=`<div>${UI.m.t!=='c'?body:body.replace('</section>','<button class="btn bev w-full mt-2" onclick="closeM()">'+t('close')+'</button></section>')}</div>`;
-if(UI.m.t==='d'){const inp=$('#doneIn');if(inp)inp.focus()}}
+if(UI.m.t==='d'||UI.m.t==='r'){const inp=$(UI.m.t==='d'?'#doneIn':'#resInp');if(inp)inp.focus()}}
 
 /* ---- Onglet 1 : Mon Hangar ---- */
 const catOf=c=>c.key&&CHARS.find(x=>x[0]===c.key);
 const cName=c=>{const x=catOf(c);return x?(S.lang==='fr'?(x[1]||x[0]):x[0]):c.name};
 const cInd=c=>{const x=catOf(c);return x?x[2]:c.ind};
 const cCls=c=>{const x=catOf(c);return x?x[3]:c.cls};
-const cImg=c=>{const x=catOf(c);return c.img||(x?`assets/${x[0]}.webp`:null)};
+const cImg=c=>{const x=catOf(c);return c.img||(x?`assets/${x[0]}.webp`:DEFAULT_CHAR_IMG)};
 const GRID=()=>`<div class="grid gap-3" style="grid-template-columns:repeat(${S.cols||3},minmax(0,1fr))">`;
 const STAR=f=>`<svg viewBox="0 0 24 24" class="w-5 h-5" fill="${f?'currentColor':'none'}" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26"/></svg>`;
 const TRASH='<svg viewBox="0 0 24 24" class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>';
@@ -312,24 +304,19 @@ if(x===p.lvl&&y===tgtOf(p))return;
 if(x!==p.lvl)p.done=0;p.lvl=x;p.tgt=y;OP_SKILLS.forEach((k,i)=>{if(x<k[0])p.sk[i]=0});go()}
 function oSk(k,i,v){S.ops[k].sk[i]=+v;go()}
 
-/* ---- Trophées : saisie unique, boutons ±20 arrondis à 5, mémorisation du record max ---- */
-const trophyCur=()=>`<div class="space-y-1"><label class="text-xs block" for="lgCurIn">${t('cur_trophies')}</label><div class="flex items-center gap-2"><button type="button" class="btn bev px-3 shrink-0" style="touch-action:manipulation" onclick="lgStep(-20)" aria-label="-20">◀</button><input id="lgCurIn" data-lg="cur" type="number" min="0" inputmode="numeric" class="text-center font-bold" value="${S.lg.cur}" oninput="lgIn('cur',this.value)" onchange="lgCommit()"><button type="button" class="btn bev px-3 shrink-0" style="touch-action:manipulation" onclick="lgStep(20)" aria-label="+20">▶</button></div><div id="lgMaxNote" class="text-xs opacity-70">${S.lg.max>S.lg.cur?tp('league_claimed_until',fmt(S.lg.max)):''}</div></div>`;
-const trophyTgt=()=>`<label class="text-xs">${t('tgt_trophies')}<input data-lg="tgt" type="number" min="0" value="${S.lg.tgt}" oninput="lgIn('tgt',this.value)"></label>`;
-function lgIn(k,v){S.lg[k]=Math.max(0,Math.floor(+v||0));save();document.querySelectorAll(`[data-lg="${k}"]`).forEach(e=>{if(e!==document.activeElement)e.value=S.lg[k]});upd3()}
-function lgCommit(){S.lg.cur=Math.max(0,Math.round(+S.lg.cur||0));S.lg.max=Math.max(S.lg.max,S.lg.cur);document.querySelectorAll('[data-lg="cur"]').forEach(e=>{e.value=S.lg.cur});save();upd3()}
-function lgStep(d){S.lg.cur=Math.max(0,Math.round((S.lg.cur+d)/5)*5);S.lg.max=Math.max(S.lg.max,S.lg.cur);document.querySelectorAll('[data-lg="cur"]').forEach(e=>{e.value=S.lg.cur});save();upd3()}
 
 /* ---- Ressources actuelles ---- */
-const resCard=()=>`<section class="card bev p-3 space-y-2">${hdr(t('current_res'),'info_res')}<div class="grid grid-cols-3 gap-2">${[[0,CR,t('cur_cr')],[1,AM,t('cur_up')],[2,HC,t('cur_hc')]].map(([i,icn,n])=>`<label class="text-xs flex flex-col gap-1" aria-label="${n}"><span class="text-base">${icn}</span><input data-res="${i}" type="number" min="0" max="${RES_MAX}" inputmode="numeric" value="${S.res[i]||''}" placeholder="0" oninput="resIn(${i},this.value)"></label>`).join('')}</div></section>`;
-function resIn(i,v){S.res[i]=clampRes(v);document.querySelectorAll(`[data-res="${i}"]`).forEach(e=>{if(+e.value>RES_MAX)e.value=RES_MAX});save();upd3()}
+const resCard=()=>`<section class="card bev p-3 space-y-2">${hdr(t('current_res'),'info_res')}<div class="grid grid-cols-3 gap-2">${[[0,CR,t('cur_cr')],[1,AM,t('cur_up')],[2,HC,t('cur_hc')]].map(([i,icn,n])=>`<button type="button" class="bev flex flex-col items-center gap-1 p-2 border border-mag bg-night text-center min-w-0" style="touch-action:manipulation" onclick="resEdit(${i})" aria-label="${n}"><span class="text-base">${icn}</span><b class="text-mand text-sm break-all">${fmt(S.res[i])}</b><span class="text-xs opacity-60" aria-hidden="true">✎</span></button>`).join('')}</div></section>`;
+function resEdit(i){UI.m={t:'r',i};render()}
+function resForm(i){const icn=[CR,AM,HC][i],n=[t('cur_cr'),t('cur_up'),t('cur_hc')][i];
+return `<section class="card bev p-3 space-y-3 relative"><button type="button" class="absolute text-mag font-bold px-2 text-lg" style="top:6px;right:8px" onclick="closeM()" aria-label="${t('close')}">✕</button><h2 class="text-mand text-sm pr-8">${n}</h2><p class="text-sm">${fmt(S.res[i])} ${icn}</p><input id="resInp" type="number" min="0" max="${RES_MAX}" inputmode="numeric" value="" placeholder="${S.res[i]}" class="text-center text-lg font-bold" onkeydown="if(event.key==='Enter'){event.preventDefault();resSave(${i})}else if(event.key==='Escape'){closeM()}"><div class="flex gap-2"><button type="button" class="btn bev flex-1" onclick="closeM()">✕</button><button type="button" class="btn bev flex-1" style="background:#ff8a1f;color:#070e3a" onclick="resSave(${i})">OK</button></div></section>`}
+function resSave(i){const raw=$('#resInp')?.value??'';if(raw.trim()!=='')S.res[i]=clampRes(raw);UI.m=null;go()}
 
 /* ---- Onglet 3 : Récompenses ---- */
-const TRI=ic('trophy.png');
 const CYC='<svg viewBox="0 0 24 24" class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>';
 function statsHtml(){const v=k=>gs(k),mm=matchMin();const inp=(k,l,step,val)=>`<label class="text-xs flex justify-between items-center gap-2"><span>${l}</span><input type="number" step="${step}" min="0" value="${val}" style="width:6rem" onchange="statsIn('${k}',this.value)"></label>`;
 const det=`<div class="space-y-2 border-t border-mag/40 pt-2">
-${inp('min',t('avg_match_min'),'0.01',v('min'))}${inp('win',t('win_rate'),'0.01',v('win'))}${inp('tw',t('tr_win'),'0.1',v('tw'))}${inp('tl',t('tr_loss'),'0.1',v('tl'))}
-<div class="flex justify-between text-sm"><span>${t('tr_avg')}</span><b class="text-mand">${dec(avgTr(),2)}</b></div>
+${inp('min',t('avg_match_min'),'0.01',v('min'))}
 <button class="btn bev text-xs" onclick="statsReset()">${t('reset_defaults')}</button></div>`;
 return `<section id="statsBlock" class="card bev p-3 space-y-2">${hdr(t('match_stats'),'info_stats')}
 <div class="flex items-center gap-2 text-xs"><span class="w-28">${t('matches_day')}</span><input id="actS" type="range" min="1" max="${MAXACT}" value="${S.act}" oninput="actSync(this.value)"><b id="actV" class="text-mand w-12 text-right">${S.act}</b></div>
@@ -337,16 +324,14 @@ return `<section id="statsBlock" class="card bev p-3 space-y-2">${hdr(t('match_s
 <div id="crp" class="text-sm text-right"></div>
 <button class="btn bev w-full text-xs" onclick="toggleT('s')">${UI.t.s?'▲ '+t('hide_stats'):'▼ '+t('stats_details')}</button>${UI.t.s?det:''}</section>`}
 function statsRefresh(){const b=$('#statsBlock');if(S.tab===2&&b){b.outerHTML=statsHtml();upd3();return}render()}
-function statsIn(k,v){const n=+v;if(!(n>=0)||v==='')return;S.stats[k]=k==='win'?Math.min(100,n):n;save();statsRefresh()}
-function statsReset(){S.stats={min:SIM.min,win:SIM.win,tw:SIM.tw,tl:SIM.tl};S.act=SIM.act;save();statsRefresh()}
+function statsIn(k,v){const n=+v;if(!(n>=0)||v==='')return;S.stats[k]=n;save();statsRefresh()}
+function statsReset(){S.stats={min:SIM.min};S.act=SIM.act;save();statsRefresh()}
 
 function vEval(){const ms=Math.max(0,nextReset(Date.now())-Date.now()),nr=`${Math.floor(ms/864e5)}${t('unit_d')} ${Math.floor(ms%864e5/36e5)}${t('unit_h')}`;
 const vip=(n,l)=>`<div class="flex items-center gap-2"><label class="flex items-center gap-2 text-sm flex-1"><input type="checkbox" ${S.bps===n?'checked':''} onchange="bpStd(${n},this.checked)"> ${l}</label><button class="cycle-btn ${S.bpr===n?'on':''}" onclick="bpRec(${n})" aria-pressed="${S.bpr===n}" aria-label="${t('recurrence')} ${l}" title="${t('recurrence')}">${CYC}</button></div>`;
 return `<section class="card bev p-3 space-y-1">${hdr(t('farm_est'),'info_farm')}<div id="net" class="text-sm space-y-1"></div></section>`+resCard()
 +`<section class="card bev p-3 space-y-2"><div class="flex justify-between items-center"><h2 class="text-mand text-sm">${t('battle_pass')}</h2><span class="flex items-center gap-1">${infoBtn('info_bp')}<span class="text-xs text-mand font-bold">${nr}</span></span></div>${bpSlider()}${vip(1,t('bp_vip1'))}${vip(2,t('bp_vip2'))}<div id="bpr" class="text-sm space-y-1"></div></section>`
-+statsHtml()
-+`<section class="card bev p-3 space-y-2">${hdr(t('league'),'info_league')}${trophyCur()}<div id="rate" class="text-sm"></div>
-<button class="btn bev w-full text-xs" onclick="toggleT('l')">${UI.t.l?'▲ '+t('hide_calc'):'▼ '+t('calc_tgt')}</button>${UI.t.l?`<div class="space-y-2 border-t border-mag/40 pt-2">${trophyTgt()}<div id="lgr" class="text-sm space-y-1"></div></div>`:''}</section>`}
++statsHtml()}
 function applyAct(n){S.act=Math.max(1,Math.min(MAXACT,Math.round(n)||1));save();const mm=matchMin(),a=$('#actS'),t=$('#timeS'),av=$('#actV'),tv=$('#timeV');if(a)a.value=S.act;if(t)t.value=S.act*mm;if(av)av.textContent=S.act;if(tv)tv.textContent=hm(S.act*mm);upd3()}
 function actSync(v){applyAct(+v)}
 function timeSync(v){applyAct((+v)/matchMin())}
@@ -354,17 +339,12 @@ function bpRec(n){S.bpr=S.bpr===n?0:n;go()}
 function bpSlider(){return `<div class="flex items-center gap-2"><input type="range" min="1" max="${BP_MAX}" value="${S.bpl}" oninput="this.nextElementSibling.textContent=this.value" onchange="setTimeout(()=>bpLvl(+this.value),0)"><b class="text-mand w-8 text-right">${S.bpl}</b></div>`}
 function bpLvl(v){S.bpl=Math.max(1,Math.min(BP_MAX,v));go()}
 function bpStd(n,ck){S.bps=ck?n:0;go()}
-const rowBoth=(l,v,b)=>`<div class="flex justify-between gap-2 ${b?'text-mand font-bold':''}"><span>${l}</span><span class="text-right">${fmt(v[0])} ${CR} · ${fmt(v[1])} ${AM}</span></div>`;
 const bpLine=(l,v,b)=>{const p=[];if(v[0]||(!v[1]&&!v[2]))p.push(fmt(v[0])+' '+CR);if(v[1])p.push(fmt(v[1])+' '+AM);if(v[2])p.push(fmt(v[2])+' '+HC);return `<div class="flex justify-between gap-2 ${b?'text-mand font-bold':''}"><span>${l}</span><span class="text-right">${p.join(' · ')}</span></div>`};
 const parts=v=>{const p=[];if(v[0]||(!v[1]&&!v[2]))p.push(fmt(v[0])+' '+CR);if(v[1])p.push(fmt(v[1])+' '+AM);if(v[2])p.push(fmt(v[2])+' '+HC);return p.join(' · ')};
 const expRow=(l,v,on,k)=>`<div class="flex justify-between gap-2 items-center ${on?'':'opacity-50'}"><label class="flex items-center gap-2"><input type="checkbox" ${on?'checked':''} onchange="incTog('${k}',this.checked)"><span>${l}</span></label><span class="text-right ${on?'':'line-through'}">${parts(v)}</span></div>`;
 function incTog(k,v){S.inc[k]=v?1:0;save();upd3()}
-function upd3(){const e=$('#net');if(!e)return;const c=calc(),pd=perDay();
-const mn=$('#lgMaxNote');if(mn)mn.textContent=S.lg.max>S.lg.cur?tp('league_claimed_until',fmt(S.lg.max)):'';
-const L=$('#lgr');if(L)L.innerHTML=kv(t('est_duration'),c.dT===null?'—':c.dT+' '+t('unit_d'))+kv(t('trophies_won'),fmt(c.p.gain))+rowBoth(t('rewards'),c.p.v,1);
+function upd3(){const e=$('#net');if(!e)return;const c=calc();
 const cp=$('#crp');if(cp)cp.innerHTML=`<b class="text-mand">${fmt(crDay())} ${CR} / j</b>`;
-const col=(n,l)=>`<div><b class="text-mand">${fmt(n)} ${TRI} / ${l}</b><div class="text-sm">= ${fmt(S.lg.cur+n)} ${TRI}</div></div>`;
-$('#rate').innerHTML=`<div class="flex flex-wrap justify-between gap-x-3">${col(pd,t('unit_d'))}${col(pd*7,t('unit_w'))}${col(pd*30,t('unit_mo'))}</div>`;
 $('#bpr').innerHTML=bpLine(t('already'),bpGot())+bpLine(t('bp_left'),bpRest(),1);
 const sep='<hr class="border-mag/40 my-1">';
 const bpL=t('battle_pass')+(c.k?' '+tp('bp_done',c.k):'');
@@ -376,7 +356,7 @@ const exLine=(c.D!==null&&ex.length)?`<div class="flex justify-between gap-2 tex
 const hasRes=!!(c.res[0]||c.res[1]||c.res[2]);
 const showOpRow=!c.allMax&&(c.op[0]||c.op[1]);
 const det=(hasRes?row(t('current_res'),c.res)+row(t('left_to_farm'),c.left,1)+sep:'')
-+row(t('daily_cr'),[c.farm,0])+row(bpL,c.bp)+((c.bpVip1[0]||c.bpVip1[1]||c.bpVip1[2])?row(t('bp_vip1_row'),c.bpVip1):'')+((c.bpVip2[0]||c.bpVip2[1]||c.bpVip2[2])?row(t('bp_vip2_row'),c.bpVip2):'')+row(t('league_row'),c.lg)+(showOpRow?row(t('reward_op'),c.op):'')+row(t('reward_total'),c.tot,1)+exLine;
++row(t('daily_cr'),[c.farm,0])+row(bpL,c.bp)+((c.bpVip1[0]||c.bpVip1[1]||c.bpVip1[2])?row(t('bp_vip1_row'),c.bpVip1):'')+((c.bpVip2[0]||c.bpVip2[1]||c.bpVip2[2])?row(t('bp_vip2_row'),c.bpVip2):'')+(showOpRow?row(t('reward_op'),c.op):'')+row(t('reward_total'),c.tot,1)+exLine;
 const tipLine=c.bestOp?`<div class="flex justify-between gap-2 text-xs text-emerald-400"><span>${t('tip_title')}</span><b class="text-right">${tp('tip_play',esc(c.bestOp)).replace(/\s*[:：]\s*$/,'')}</b></div>`:'';
 e.innerHTML=expRow(t('exp_chars'),c.dc,c.inc.ch,'ch')+(c.allMax?'':expRow(t('exp_ops'),c.dop,c.inc.op,'op'))+row(t('exp_total'),c.need,1)
 +`<button class="btn bev w-full text-xs" onclick="toggleT('f')">${UI.t.f?'▲ '+t('hide_details'):'▼ '+t('details_est')}</button>`
@@ -395,8 +375,6 @@ function bpSetHtml(){const ms=Math.max(0,nextReset(Date.now())-Date.now()),dd=Ma
 return `<section class="card bev p-3 space-y-2"><h2 class="text-mand text-sm">${t('battle_pass')}</h2>
 <p class="text-xs opacity-70">${t('bp_set_desc')}</p>
 <div class="flex gap-2"><label class="text-xs flex-1 flex justify-between items-center gap-2"><span>${t('days_left')}</span><input id="bpcD" type="number" step="1" min="0" max="45" value="${dd}" style="width:5rem" onchange="bpcSetRemaining()"></label><label class="text-xs flex-1 flex justify-between items-center gap-2"><span>${t('hours_left')}</span><input id="bpcH" type="number" step="1" min="0" max="23" value="${hh}" style="width:5rem" onchange="bpcSetRemaining()"></label></div></section>`}
-function lgSetHtml(){return `<section class="card bev p-3 space-y-2"><h2 class="text-mand text-sm">${t('league_reset_t')}</h2><p class="text-xs opacity-70">${t('league_reset_desc')}</p>${kv(t('league_max_lbl'),fmt(S.lg.max))}<button type="button" class="btn bev w-full" onclick="lgResetMax()">${t('league_reset_btn')}</button></section>`}
-function lgResetMax(){if(confirm(tp('league_reset_confirm',fmt(S.lg.cur)))){S.lg.max=S.lg.cur;go()}}
 function dispHtml(){return `<section class="card bev p-3 space-y-2"><h2 class="text-mand text-sm">${t('icons_panel')}</h2><div class="text-xs">${t('icons_per_row')}</div><div class="grid grid-cols-5 gap-2">${[5,4,3,2,1].map(n=>`<button class="btn bev" ${S.cols===n?'style="background:#ff8a1f;color:#070e3a" ':''}aria-pressed="${S.cols===n}" onclick="setCols(${n})">${n}</button>`).join('')}</div></section>`}
 function setCols(n){S.cols=n;go()}
 /* ---- Boutons d'information contextuels (icône « i » identique au bouton À propos) ---- */
@@ -415,13 +393,13 @@ ${aboutSec('favs','about_sec_favs','about_body_favs')}
 ${aboutSec('math','about_sec_math','about_body_math')}</section>`}
 function langHtml(){return `<section class="card bev p-3 space-y-2"><h2 class="text-mand text-sm">${t('language')}</h2><select onchange="setLang(this.value)" aria-label="${t('language')}">${Object.entries(LANG_META).map(([c,m])=>`<option value="${c}"${S.lang===c?' selected':''}>${m.name}</option>`).join('')}</select></section>`}
 function setLang(v){if(LANG_META.hasOwnProperty(v)){S.lang=v;go()}}
-function vSet(){return `<h1 class="ttl text-mand text-sm">${t('tab_settings')}</h1>${langHtml()}${dispHtml()}${bpSetHtml()}${lgSetHtml()}${ioHtml()}`}
+function vSet(){return `<h1 class="ttl text-mand text-sm">${t('tab_settings')}</h1>${langHtml()}${dispHtml()}${bpSetHtml()}${ioHtml()}`}
 function download(b,n){const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=n;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),2000)}
 function pickFile(acc,cb){const i=document.createElement('input');i.type='file';i.accept=acc;i.style.display='none';document.body.appendChild(i);i.onchange=()=>{const f=i.files[0];i.remove();if(f)cb(f)};i.click()}
 async function expZip(){if(typeof JSZip==='undefined'){alert(t('zip_missing'));return}try{const z=new JSZip();const chars=S.chars.map(({img,...r})=>{if(!img)return r;const f=`images/${r.id}.jpg`;z.file(f,img.split(',')[1],{base64:true});return{...r,imgFile:f}});z.file('data.json',JSON.stringify({...S,chars}));download(await z.generateAsync({type:'blob'}),'tank-a-boom-sauvegarde.zip')}catch(e){alert(t('export_fail')+e.message)}}
 async function impZip(f){if(typeof JSZip==='undefined'){alert(t('zip_missing'));return}try{const z=await JSZip.loadAsync(f);const df=z.file('data.json');if(!df)throw new Error('data.json absent');const o=JSON.parse(await df.async('string'));if(!Array.isArray(o.chars))throw new Error('format invalide');
 o.chars=await Promise.all(o.chars.map(async c=>{const{imgFile,...r}=c;if(imgFile&&z.file(imgFile)){return{...r,img:'data:image/jpeg;base64,'+await z.file(imgFile).async('base64')}}return{...r,img:r.img||null}}));
-S={...def(),...o};fixS();fixRes();fixInc();fixLang();fixLg();checkBpReset();go();alert(t('import_ok'))}catch(e){alert(t('import_fail')+e.message)}}
+S={...def(),...o};fixS();fixRes();fixInc();fixLang();fixStats();checkBpReset();go();alert(t('import_ok'))}catch(e){alert(t('import_fail')+e.message)}}
 setInterval(()=>checkBpReset(Date.now(),true),15000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)checkBpReset(Date.now(),true)});
 render();
