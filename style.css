@@ -67,3 +67,6 @@ select{background:#070e3a;border:1px solid #b02bd6;padding:.4rem;width:100%;colo
 .tags::-webkit-scrollbar{display:none}
 .tags>*{flex:none;white-space:nowrap}
 .bubble.add b{white-space:normal;font-size:clamp(7px,10cqw,22px)}
+/* Chars avec image : sans cadre ni fond */
+.bubble.has-img::before,.bubble.has-img::after{display:none}
+.bubble.has-img .art{inset:0;transform:none}

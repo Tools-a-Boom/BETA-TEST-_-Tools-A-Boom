@@ -32,7 +32,11 @@ const dBoxes=()=>boxes(MODS,D.lvl,D.mods,i=>`D.mods[${i}]=+this.checked`,'M');
 /* ---- Calculs de base ---- */
 const is100=c=>c.lvl>=20&&MODS.every((m,i)=>c.mods[i]);
 const hangarList=()=>{const favs=S.chars.filter(c=>c.fav);return favs.length?favs:S.chars.filter(c=>!is100(c))};
-function hangar(){let L=Z,M=Z;hangarList().forEach(c=>{L=add(L,sumP(LEVEL_COSTS.slice(c.lvl-1)));MODS.forEach((m,i)=>{if(!c.mods[i])M=add(M,[m[1],0])})});return{L,M,T:add(L,M)}}
+/* Niveau visé d'un char (1-20, défaut 20) : coûts calculés du niveau actuel jusqu'au niveau visé ; modules au-dessus du niveau visé ignorés */
+const tgtC=c=>Math.min(20,Math.max(c.tgt||20,c.lvl));
+const lvlToT=c=>sumP(LEVEL_COSTS.slice(c.lvl-1,tgtC(c)-1));
+const modToT=c=>MODS.reduce((s,m,i)=>c.mods[i]||m[0]>tgtC(c)?s:s+m[1],0);
+function hangar(){let L=Z,M=Z;hangarList().forEach(c=>{L=add(L,lvlToT(c));M=add(M,[modToT(c),0])});return{L,M,T:add(L,M)}}
 /* Opérateurs pris en compte : favoris s'il y en a au moins un, sinon tous.
    - acquis (owned) : progression seule (aptitudes en Crédits, récompenses de niveaux, matchs)
    - non acquis (locked) : uniquement le prix de déblocage en Hypercrédits */
@@ -262,9 +266,8 @@ if(w/h>1.6){sw=h*1.6;sx=(w-sw)/2}else{sh=w/1.6;sy=(h-sh)/2}
 const cv=document.createElement('canvas');cv.width=W;cv.height=H;cv.getContext('2d').drawImage(im,sx,sy,sw,sh,0,0,W,H);cb(cv.toDataURL('image/jpeg',0.8))};im.src=r.result};r.readAsDataURL(f)}
 function pickImg(cb){const i=document.createElement('input');i.type='file';i.accept='image/*';i.style.display='none';document.body.appendChild(i);
 i.onchange=()=>{const f=i.files[0];i.remove();if(f)toCrop(f,cb)};i.click()}
-function charCard(c){const nx=c.lvl<20?LEVEL_COSTS[c.lvl-1]:Z,md=MODS.reduce((t,m,i)=>c.mods[i]?t:t+m[1],0);
-const lvlRest=sumP(LEVEL_COSTS.slice(c.lvl-1));
-return `<section class="card bev p-3 space-y-2 relative"><button class="absolute ${c.fav?'text-mand':'text-mag'}" style="top:10px;right:10px" onclick="toggleFav(${c.id})" aria-label="${t('fav')}" aria-pressed="${!!c.fav}">${STAR(c.fav)}</button><div class="flex justify-center"><div class="relative" style="width:7rem">${bub(c,'',1,'div')}${c.img?`<button class="absolute text-mag font-bold px-2" style="left:100%;top:-8px" onclick="rmImg(${c.id})" aria-label="${t('remove_img')}">✕</button>`:''}</div></div>${c.img?'':`<div class="flex justify-center"><button class="btn bev text-xs" onclick="pickImg(d=>{byId(${c.id}).img=d;go()})">${t('import')}</button></div>`}<div class="flex justify-between"><b class="ttl text-sm">${esc(cName(c))}</b><button onclick="delChar(${c.id})" class="text-mag px-2" aria-label="${t('delete_char')}">${TRASH}</button></div>${slider(20,c.lvl,`cLvl(${c.id},+this.value)`)}${boxes(MODS,c.lvl,c.mods,i=>`cMod(${c.id},${i},this.checked)`,'M')}<div class="text-sm">${row(t('next_level'),nx)}${row(t('rest_to20'),sumP(LEVEL_COSTS.slice(c.lvl-1)))}${row(t('modules_left'),[md,0])}${row(t('total_full'),add(lvlRest,[md,0]),1)}</div></section>`}
+function charCard(c){const tg=tgtC(c),nx=c.lvl<tg?LEVEL_COSTS[c.lvl-1]:Z,md=modToT(c),lvlRest=lvlToT(c);
+return `<section class="card bev p-3 space-y-2 relative"><button class="absolute ${c.fav?'text-mand':'text-mag'}" style="top:10px;right:10px" onclick="toggleFav(${c.id})" aria-label="${t('fav')}" aria-pressed="${!!c.fav}">${STAR(c.fav)}</button><div class="flex justify-center"><div class="relative" style="width:7rem">${bub(c,'',1,'div')}${c.img?`<button class="absolute text-mag font-bold px-2" style="left:100%;top:-8px" onclick="rmImg(${c.id})" aria-label="${t('remove_img')}">✕</button>`:''}</div></div>${c.img?'':`<div class="flex justify-center"><button class="btn bev text-xs" onclick="pickImg(d=>{byId(${c.id}).img=d;go()})">${t('import')}</button></div>`}<div class="flex justify-between"><b class="ttl text-sm">${esc(cName(c))}</b><button onclick="delChar(${c.id})" class="text-mag px-2" aria-label="${t('delete_char')}">${TRASH}</button></div>${dualSlider(c.id,c.lvl,tg,20,'c')}${boxes(MODS,c.lvl,c.mods,i=>`cMod(${c.id},${i},this.checked)`,'M')}<div class="text-sm">${row(t('next_level'),nx)}${row(t('rest_to20').replace('20',tg),lvlRest)}${row(t('modules_left'),[md,0])}${row(t('total_full'),add(lvlRest,[md,0]),1)}</div></section>`}
 const byId=id=>S.chars.find(c=>c.id===id);
 function dLvl(v){D.lvl=v;MODS.forEach((m,i)=>{if(v<m[0])D.mods[i]=0});$('#dm').innerHTML=dBoxes()}
 function addChar(){S.chars.push({id:newId(),name:($('#cn').value.trim()||t('char')+' '+(S.chars.length+1)).slice(0,30),lvl:D.lvl,mods:[...D.mods],img:D.img,ind:D.ind||null,cls:D.cls||null,fav:0});D={lvl:1,mods:[0,0,0,0,0],img:null,ind:'',cls:''};UI.m=null;go()}
@@ -287,7 +290,7 @@ function doneForm(k){const p=S.ops[k],max=p?OP_MATCHES[p.lvl-1]:null;if(max==nul
 return `<section class="card bev p-3 space-y-3 relative"><button type="button" class="absolute text-mag font-bold px-2 text-lg" style="top:6px;right:8px" onclick="closeM()" aria-label="${t('close')}">✕</button><h2 class="text-mand text-sm pr-8">${esc(opName(k))}</h2><p class="text-sm">${tp('done_prompt',p.lvl,max)}</p><input id="doneIn" type="number" min="0" max="${max}" inputmode="numeric" value="" placeholder="${cur}" class="text-center text-lg font-bold" onkeydown="if(event.key==='Enter'){event.preventDefault();doneSave('${k}')}else if(event.key==='Escape'){closeM()}"><div class="flex gap-2"><button type="button" class="btn bev flex-1" onclick="closeM()">✕</button><button type="button" class="btn bev flex-1" style="background:#ff8a1f;color:#070e3a" onclick="doneSave('${k}')">OK</button></div></section>`}
 function doneSave(k){const p=S.ops[k],max=p?OP_MATCHES[p.lvl-1]:null;if(max==null){closeM();return}const raw=$('#doneIn')?.value??'';if(raw.trim()!=='')p.done=Math.min(max,Math.max(0,parseInt(raw,10)||0));UI.m=null;go()}
 const kvDone=(k,p)=>p.lvl>=30?kv(t('done'),t('max_level')):`<div class="flex justify-between items-center"><span>${tp('done_lvl',p.lvl)}</span><span class="flex items-center gap-1"><b class="text-mand">${Math.min(p.done||0,OP_MATCHES[p.lvl-1])} / ${OP_MATCHES[p.lvl-1]}</b><button class="text-xs opacity-60 px-1" onclick="opDone('${k}')" aria-label="${t('edit_done')}">✎</button></span></div>`;
-function dualSlider(k,lvl,tgt){return `<div class="flex items-center gap-2"><div class="dual" data-k="${k}" style="--a:${(lvl-1)/29*100}%;--b:${(tgt-1)/29*100}%"><div class="dual-track"></div><div class="dual-fill"></div><input class="da" type="range" min="1" max="30" value="${lvl}" oninput="dualIn(this)" onchange="const d=this.closest('.dual');setTimeout(()=>dualCommit(d),0)"><input class="db" type="range" min="1" max="30" value="${tgt}" oninput="dualIn(this)" onchange="const d=this.closest('.dual');setTimeout(()=>dualCommit(d),0)"></div><b class="text-mand w-16 text-right text-sm dv">${lvl} → ${tgt}</b>${infoBtn('info_op_card')}</div>`}
+function dualSlider(k,lvl,tgt,max=30,kind='o'){return `<div class="flex items-center gap-2"><div class="dual" data-k="${k}" data-max="${max}" data-kind="${kind}" style="--a:${(lvl-1)/(max-1)*100}%;--b:${(tgt-1)/(max-1)*100}%"><div class="dual-track"></div><div class="dual-fill"></div><input class="da" type="range" min="1" max="${max}" value="${lvl}" oninput="dualIn(this)" onchange="const d=this.closest('.dual');setTimeout(()=>dualCommit(d),0)"><input class="db" type="range" min="1" max="${max}" value="${tgt}" oninput="dualIn(this)" onchange="const d=this.closest('.dual');setTimeout(()=>dualCommit(d),0)"></div><b class="text-mand w-16 text-right text-sm dv">${lvl} → ${tgt}</b>${kind==='o'?infoBtn('info_op_card'):''}</div>`}
 let DUAL=null;
 document.addEventListener('pointerdown',e=>{const d=e.target.closest&&e.target.closest('.dual');if(!d)return;const a=d.querySelector('.da'),b=d.querySelector('.db');DUAL={d,tied:a.value===b.value,x0:+a.value}},true);
 const dualEnd=()=>{if(!DUAL)return;const d=DUAL.d;DUAL=null;setTimeout(()=>dualCommit(d),0)};
@@ -295,8 +298,10 @@ document.addEventListener('pointerup',dualEnd);document.addEventListener('pointe
 function dualIn(el){const d=el.closest('.dual'),a=d.querySelector('.da'),b=d.querySelector('.db'),w=el===a?0:1,v=+el.value;let x,y;
 if(DUAL&&DUAL.d===d&&DUAL.tied){const T=DUAL.x0;if(v<T){x=v;y=T}else if(v>T){x=T;y=v}else{x=y=T}}
 else{x=+a.value;y=+b.value;if(w===0&&x>y)y=x;if(w===1&&y<x)x=y}
-a.value=x;b.value=y;d.style.setProperty('--a',(x-1)/29*100+'%');d.style.setProperty('--b',(y-1)/29*100+'%');d.parentNode.querySelector('.dv').textContent=x+' → '+y}
-function dualCommit(d){const p=S.ops[d.dataset.k];if(!p)return;const x=+d.querySelector('.da').value,y=Math.max(+d.querySelector('.db').value,x);
+a.value=x;b.value=y;d.style.setProperty('--a',(x-1)/(+d.dataset.max-1)*100+'%');d.style.setProperty('--b',(y-1)/(+d.dataset.max-1)*100+'%');d.parentNode.querySelector('.dv').textContent=x+' → '+y}
+function dualCommit(d){const x=+d.querySelector('.da').value,y=Math.max(+d.querySelector('.db').value,x);
+if(d.dataset.kind==='c'){const c=byId(+d.dataset.k);if(!c)return;if(x===c.lvl&&y===tgtC(c))return;c.lvl=x;c.tgt=y;MODS.forEach((m,i)=>{if(x<m[0])c.mods[i]=0});go();return}
+const p=S.ops[d.dataset.k];if(!p)return;
 if(x===p.lvl&&y===tgtOf(p))return;
 if(x!==p.lvl)p.done=0;p.lvl=x;p.tgt=y;OP_SKILLS.forEach((k,i)=>{if(x<k[0])p.sk[i]=0});go()}
 function oSk(k,i,v){S.ops[k].sk[i]=+v;go()}
@@ -331,12 +336,10 @@ function statsReset(){S.stats={min:SIM.min,win:SIM.win,tw:SIM.tw,tl:SIM.tl};S.ac
 
 function vEval(){const ms=Math.max(0,nextReset(Date.now())-Date.now()),nr=`${Math.floor(ms/864e5)}${t('unit_d')} ${Math.floor(ms%864e5/36e5)}${t('unit_h')}`;
 const vip=(n,l)=>`<div class="flex items-center gap-2"><label class="flex items-center gap-2 text-sm flex-1"><input type="checkbox" ${S.bps===n?'checked':''} onchange="bpStd(${n},this.checked)"> ${l}</label><button class="cycle-btn ${S.bpr===n?'on':''}" onclick="bpRec(${n})" aria-pressed="${S.bpr===n}" aria-label="${t('recurrence')} ${l}" title="${t('recurrence')}">${CYC}</button></div>`;
-return statsHtml()
+return `<section class="card bev p-3 space-y-1">${hdr(t('farm_est'),'info_farm')}<div id="net" class="text-sm space-y-1"></div></section>`+resCard()+statsHtml()
 +`<section class="card bev p-3 space-y-2">${hdr(t('league'),'info_league')}${trophyCur()}<div id="rate" class="text-sm"></div>
 <button class="btn bev w-full text-xs" onclick="toggleT('l')">${UI.t.l?'▲ '+t('hide_calc'):'▼ '+t('calc_tgt')}</button>${UI.t.l?`<div class="space-y-2 border-t border-mag/40 pt-2">${trophyTgt()}<div id="lgr" class="text-sm space-y-1"></div></div>`:''}</section>`
-+`<section class="card bev p-3 space-y-2"><div class="flex justify-between items-center"><h2 class="text-mand text-sm">${t('battle_pass')}</h2><span class="flex items-center gap-1">${infoBtn('info_bp')}<span class="text-xs text-mand font-bold">${nr}</span></span></div>${bpSlider()}${vip(1,t('bp_vip1'))}${vip(2,t('bp_vip2'))}<div id="bpr" class="text-sm space-y-1"></div></section>`
-+resCard()
-+`<section class="card bev p-3 space-y-1">${hdr(t('farm_est'),'info_farm')}<div id="net" class="text-sm space-y-1"></div></section>`}
++`<section class="card bev p-3 space-y-2"><div class="flex justify-between items-center"><h2 class="text-mand text-sm">${t('battle_pass')}</h2><span class="flex items-center gap-1">${infoBtn('info_bp')}<span class="text-xs text-mand font-bold">${nr}</span></span></div>${bpSlider()}${vip(1,t('bp_vip1'))}${vip(2,t('bp_vip2'))}<div id="bpr" class="text-sm space-y-1"></div></section>`}
 function applyAct(n){S.act=Math.max(1,Math.min(MAXACT,Math.round(n)||1));save();const mm=matchMin(),a=$('#actS'),t=$('#timeS'),av=$('#actV'),tv=$('#timeV');if(a)a.value=S.act;if(t)t.value=S.act*mm;if(av)av.textContent=S.act;if(tv)tv.textContent=hm(S.act*mm);upd3()}
 function actSync(v){applyAct(+v)}
 function timeSync(v){applyAct((+v)/matchMin())}
