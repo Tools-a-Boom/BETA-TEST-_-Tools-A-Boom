@@ -6,7 +6,7 @@ const Z=[0,0],add=(a,b)=>[a[0]+b[0],a[1]+b[1]],sumP=a=>a.reduce(add,Z),$=s=>docu
 fmt=n=>Math.round(n).toLocaleString((LANG_META[S.lang]||LANG_META.en).locale),esc=s=>s.replace(/[&<>\"']/g,c=>'&#'+c.charCodeAt(0)+';');
 const def=()=>({tab:0,chars:[],ops:Object.fromEntries(Object.keys(OPS).map(k=>[k,{own:+!OPS[k].price,lvl:1,tgt:30,done:0,sk:[0,0,0,0],fav:0}])),lg:{cur:0,tgt:54900,max:0},act:SIM.act,stats:{min:SIM.min,win:SIM.win,tw:SIM.tw,tl:SIM.tl},bpl:1,bps:0,bpr:0,bpc:null,cols:3,res:[0,0,0],inc:{ch:1,op:1},lang:detectLang()});
 let S;try{S={...def(),...JSON.parse(localStorage.getItem(KEY))}}catch{S=def()}
-const fixS=()=>S.chars.forEach(c=>{if(c.fav===undefined)c.fav=1});fixS();   // chars créés avant les favoris : considérés comme favoris
+const fixS=()=>S.chars.forEach(c=>{if(c.fav===undefined)c.fav=1;if(!Array.isArray(c.mods)||c.mods.length!==MODS.length)c.mods=[0,0,0,0,0];const tg=Math.min(20,Math.max(c.tgt||20,c.lvl||1));if(!c.m3){const mt=Number.isFinite(c.mt)?Math.min(MODS.length,Math.max(0,Math.round(c.mt))):MODS.length;c.mods=MODS.map((m,i)=>c.mods[i]===1&&c.lvl>=m[0]?1:(i<mt&&m[0]<=tg?2:0));delete c.mt;c.m3=1}else{c.mods=MODS.map((m,i)=>{const v=c.mods[i];if(m[0]>tg)return 0;if(v===1)return c.lvl>=m[0]?1:2;return v===2?2:0})}});fixS();   // chars créés avant les favoris / modules à 3 états (0 = ignoré, 1 = acquis, 2 = à acheter)
 const RES_MAX=999999999;   // plafond de saisie des ressources actuelles (évite débordements de mise en page et pertes de précision)
 const clampRes=v=>Math.min(RES_MAX,Math.max(0,Math.floor(+v||0)));
 const fixRes=()=>{S.res=Array.isArray(S.res)&&S.res.length===3?S.res.map(clampRes):[0,0,0]};fixRes();
@@ -16,7 +16,7 @@ const fixLg=()=>{const l=S.lg||{},cur=Math.max(0,Math.round(+l.cur||0)),tgt=Math
 const newId=()=>{let i=Date.now();while(S.chars.some(c=>c.id===i))i++;return i};
 const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch{}};
 const go=()=>{save();render()};
-let D={lvl:1,mods:[0,0,0,0,0],img:null,ind:'',cls:''};
+let D={lvl:1,mods:[2,2,2,2,2],img:null,ind:'',cls:''};
 let P=null;   // brouillon d'un char de la boutique en cours de configuration (non sauvegardé)
 let UI={m:null,t:{h:false,o:false,l:false,s:false,a:false,c:false,f:false},g:{philo:false,favs:false,math:false},f:{h:{o:false,ind:[],cls:[]},c:{o:false,ind:[],cls:[]}}};   // état d'affichage (fenêtre ouverte / sections dépliées), non sauvegardé
 
@@ -27,16 +27,17 @@ const netLine=(l,x,u)=>x>=0?kv(l,fmt(x)+' '+u):`<div class="flex justify-between
 const hm=m=>{const x=Math.round(m);return `${Math.floor(x/60)} ${t('unit_h')} ${String(x%60).padStart(2,'0')} ${t('unit_min')}`};
 const slider=(max,v,cb)=>`<div class="flex items-center gap-2"><input type="range" min="1" max="${max}" value="${v}" oninput="this.nextElementSibling.textContent=this.value" onchange="setTimeout(()=>{${cb}},0)"><b class="text-mand w-8 text-right">${v}</b></div>`;
 const boxes=(L,lvl,ck,cb,p)=>`<div class="grid gap-1" style="grid-template-columns:repeat(${L.length},1fr)">${L.map((m,i)=>{const d=lvl<m[0];return `<label class="text-center text-xs ${d?'opacity-40':''}"><input type="checkbox" ${ck[i]&&!d?'checked':''} ${d?'disabled':''} onchange="${cb(i)}"><br>${p}${i+1}<br>${t('lvl_s')} ${m[0]}</label>`}).join('')}</div>`;
-const dBoxes=()=>boxes(MODS,D.lvl,D.mods,i=>`D.mods[${i}]=+this.checked`,'M');
+const nextMod=(v,canOwn)=>v===0?2:(v===2?(canOwn?1:0):0);
+const modBoxes=(lvl,tgt,mods,cb)=>`<div class="space-y-1.5"><div class="grid gap-1.5" style="grid-template-columns:repeat(${MODS.length},1fr)">${MODS.map((m,i)=>{const dis=tgt<m[0],st=dis?0:(mods[i]===1&&lvl<m[0]?2:(mods[i]||0)),cls=st===1?'m-own':st===2?'m-plan':'m-off',lbl=st===1?t('mod_owned'):st===2?t('mod_planned'):t('mod_ignored');return `<button type="button" class="mod-chip bev ${cls}" ${dis?'disabled':`onclick="${cb(i)}"`} aria-label="${t('module')} ${i+1} (${lbl})"><span class="mc-id">M${i+1}</span><span class="mc-lv">${t('lvl_s')} ${m[0]}</span><span class="mc-st">${lbl}</span></button>`}).join('')}</div><div class="mod-leg">${t('mod_legend')}</div></div>`;
+const dBoxes=()=>modBoxes(D.lvl,20,D.mods,i=>`dMod(${i})`);
 
 /* ---- Calculs de base ---- */
-const is100=c=>c.lvl>=20&&MODS.every((m,i)=>c.mods[i]);
+const is100=c=>c.lvl>=20&&MODS.every((m,i)=>c.mods[i]===1);
 const hangarList=()=>{const favs=S.chars.filter(c=>c.fav);return favs.length?favs:S.chars.filter(c=>!is100(c))};
-/* Niveau visé d'un char (1-20, défaut 20) : coûts des niveaux du niveau actuel jusqu'au niveau visé. Modules : jusqu'au module visé */
+/* Niveau visé d'un char (1-20, défaut 20) : coûts des niveaux du niveau actuel jusqu'au niveau visé. Modules : uniquement ceux à l'état 2 (à acheter) */
 const tgtC=c=>Math.min(20,Math.max(c.tgt||20,c.lvl));
 const lvlToT=c=>sumP(LEVEL_COSTS.slice(c.lvl-1,tgtC(c)-1));
-const mtC=c=>Number.isFinite(c.mt)?Math.min(MODS.length,Math.max(0,Math.round(c.mt))):MODS.length;   // module visé (0 = aucun, 1-5 = jusqu'à ce module, défaut 5 = tous), indépendant du niveau visé
-const modToT=c=>MODS.reduce((s,m,i)=>c.mods[i]||i>=mtC(c)?s:s+m[1],0);
+const modToT=c=>{const tg=tgtC(c);return MODS.reduce((s,m,i)=>c.mods[i]===2&&m[0]<=tg?s+m[1]:s,0)};
 function hangar(){let L=Z,M=Z;hangarList().forEach(c=>{L=add(L,lvlToT(c));M=add(M,[modToT(c),0])});return{L,M,T:add(L,M)}}
 /* Opérateurs pris en compte : favoris s'il y en a au moins un, sinon tous.
    - acquis (owned) : progression seule (aptitudes en Crédits, récompenses de niveaux, matchs)
@@ -165,7 +166,7 @@ const left=[Math.max(0,need[0]-res[0]),Math.max(0,need[1]-res[1]),Math.max(0,nee
 return{need,inc:S.inc,dc:h.T,dop,allMax,res,left,...best,b,dT,bestOp:bestFirst?opName(bestFirst):null,p:proj(dT||0)}}
 
 /* ---- Fenêtre modale (bulles du Hangar & édition combats) ---- */
-const openM=(t,id)=>{if(t==='p')P={key:id,lvl:1,mods:[0,0,0,0,0]};UI.m=t==='c'?{t:'c',id}:t==='p'?{t:'p'}:t==='i'?{t:'i'}:{t:'a'};render()};
+const openM=(t,id)=>{if(t==='p')P={key:id,lvl:1,mods:[2,2,2,2,2]};UI.m=t==='c'?{t:'c',id}:t==='p'?{t:'p'}:t==='i'?{t:'i'}:{t:'a'};render()};
 const closeM=()=>{UI.m=null;P=null;render()};
 /* ---- Tableaux de nivellement (dépliables) ---- */
 const toggleT=k=>{UI.t[k]=!UI.t[k];render()};
@@ -229,11 +230,11 @@ function fTog(k,t,v){const a=UI.f[k][t],i=a.indexOf(v);i<0?a.push(v):a.splice(i,
 function vHangar0(){const h=hangar(),shop=CHARS.filter(x=>!S.chars.some(c=>c.key===x[0]));return `<section class="card bev p-3 space-y-1"><h2 class="text-mand text-sm">${t('total')}</h2>${row(t('levels'),h.L)}${row(t('modules'),h.M)}${row(t('total_full'),h.T,1)}</section>
 <section id="hangarZone" class="card bev p-3 space-y-2"><div class="flex justify-between items-center"><h2 class="text-mand text-sm">${t('my_hangar')}</h2><span class="flex items-center">${infoBtn('info_hangar')}${fBtn('h')}</span></div>${UI.f.h.o?filtHtml('h'):''}${GRID()}${S.chars.filter(c=>fPass('h',c)).map(c=>bub(c,`data-drag="${c.id}" data-from="h" onclick="hClick(${c.id})" oncontextmenu="return false"`)).join('')}</div></section>`
 +`<div id="shopZone" class="space-y-3"><div class="flex items-center gap-1"><button class="btn bev flex-1" onclick="toggleT('c')">${UI.t.c?'▲':'▼'} ${t('chars')}</button>${infoBtn('info_shop')}</div>${UI.t.c?`<section class="card bev p-3 space-y-2"><div class="flex justify-end">${fBtn('c')}</div>${UI.f.c.o?filtHtml('c'):''}${GRID()}${shop.filter(x=>fPass('c',{key:x[0]})).map(x=>bub({key:x[0]},`data-drag="${esc(x[0])}" data-from="s" onclick="shopClick(this.dataset.drag)" oncontextmenu="return false"`,0)).join('')}<button class="bubble add" onclick="openM('a')" aria-label="${t('create_char')}"><span class="pl">+</span><b>${t('create_char')}</b></button></div></section>`:''}</div>`}
-function addCat(key,to,open,cfg){const x=CHARS.find(x=>x[0]===key);if(!x||S.chars.some(c=>c.key===key))return;const n={id:newId(),key,name:x[1]||x[0],lvl:cfg?cfg.lvl:1,mods:cfg?[...cfg.mods]:[0,0,0,0,0],img:null,fav:0},ti=to==null?-1:S.chars.findIndex(c=>c.id===to);S.chars.splice(ti<0?S.chars.length:ti,0,n);P=null;UI.m=open?{t:'c',id:n.id}:null;go()}
-function pCard(){const c={key:P.key,lvl:P.lvl,mods:P.mods,fav:0},nx=c.lvl<20?LEVEL_COSTS[c.lvl-1]:Z,md=MODS.reduce((t,m,i)=>c.mods[i]?t:t+m[1],0),lvlRest=sumP(LEVEL_COSTS.slice(c.lvl-1));
-return `<section class="card bev p-3 space-y-2 relative"><button class="absolute text-mag font-bold px-2 text-lg" style="top:6px;right:8px" onclick="closeM()" aria-label="${t('close')}">✕</button><h2 class="text-mand text-sm pr-8">${t('add_to_hangar')}</h2><div class="flex justify-center"><div class="wide-wrap" style="width:min(100%,26rem)">${bub(c,'',1,'div')}</div></div><div class="flex justify-between items-center gap-2"><b class="ttl text-sm">${esc(cName(c))}</b>${wikiBtn(c)}</div>${slider(20,c.lvl,'pLvl(+this.value)')}${boxes(MODS,c.lvl,c.mods,i=>`pMod(${i},this.checked)`,'M')}<div class="text-sm">${row(t('next_level'),nx)}${row(t('rest_to20'),lvlRest)}${row(t('modules_left'),[md,0])}${row(t('total_full'),add(lvlRest,[md,0]),1)}</div><button class="btn bev w-full" onclick="pAdd()">${t('add')}</button></section>`}
-function pLvl(v){if(!P)return;P.lvl=v;MODS.forEach((m,i)=>{if(v<m[0])P.mods[i]=0});render()}
-function pMod(i,v){if(!P)return;P.mods[i]=+v;render()}
+function addCat(key,to,open,cfg){const x=CHARS.find(x=>x[0]===key);if(!x||S.chars.some(c=>c.key===key))return;const n={id:newId(),key,name:x[1]||x[0],lvl:cfg?cfg.lvl:1,mods:cfg?[...cfg.mods]:[2,2,2,2,2],m3:1,img:null,fav:0},ti=to==null?-1:S.chars.findIndex(c=>c.id===to);S.chars.splice(ti<0?S.chars.length:ti,0,n);P=null;UI.m=open?{t:'c',id:n.id}:null;go()}
+function pCard(){const c={key:P.key,lvl:P.lvl,mods:P.mods,fav:0},nx=c.lvl<20?LEVEL_COSTS[c.lvl-1]:Z,md=MODS.reduce((s,m,i)=>c.mods[i]===2?s+m[1]:s,0),lvlRest=sumP(LEVEL_COSTS.slice(c.lvl-1));
+return `<section class="card bev p-3 space-y-2 relative"><button class="absolute text-mag font-bold px-2 text-lg" style="top:6px;right:8px" onclick="closeM()" aria-label="${t('close')}">✕</button><h2 class="text-mand text-sm pr-8">${t('add_to_hangar')}</h2><div class="flex justify-center"><div class="wide-wrap" style="width:min(100%,26rem)">${bub(c,'',1,'div')}</div></div><div class="flex justify-between items-center gap-2"><b class="ttl text-sm">${esc(cName(c))}</b>${wikiBtn(c)}</div>${slider(20,c.lvl,'pLvl(+this.value)')}${modBoxes(c.lvl,20,c.mods,i=>`pMod(${i})`)}<div class="text-sm">${row(t('next_level'),nx)}${row(t('rest_to20'),lvlRest)}${row(t('modules_left'),[md,0])}${row(t('total_full'),add(lvlRest,[md,0]),1)}</div><button class="btn bev w-full" onclick="pAdd()">${t('add')}</button></section>`}
+function pLvl(v){if(!P)return;P.lvl=v;MODS.forEach((m,i)=>{if(v<m[0]&&P.mods[i]===1)P.mods[i]=2});render()}
+function pMod(i){if(!P)return;P.mods[i]=nextMod(P.mods[i],P.lvl>=MODS[i][0]);render()}
 function pAdd(){if(P)addCat(P.key,null,false,P)}
 function moveChar(id,to){const a=S.chars,i=a.findIndex(c=>c.id===id),ti=to==null?-1:a.findIndex(c=>c.id===to);if(i<0)return;const[c]=a.splice(i,1);a.splice(ti<0?a.length:ti,0,c);go()}
 function toggleFav(id){const a=S.chars,i=a.findIndex(c=>c.id===id);if(i<0)return;const c=a[i];c.fav=c.fav?0:1;a.splice(i,1);let j;if(c.fav){j=a.findIndex(x=>!x.fav);if(j<0)j=a.length}else j=a.reduce((m,x,k)=>x.fav?k+1:m,0);a.splice(j,0,c);go()}
@@ -269,15 +270,14 @@ if(w/h>1.6){sw=h*1.6;sx=(w-sw)/2}else{sh=w/1.6;sy=(h-sh)/2}
 const cv=document.createElement('canvas');cv.width=W;cv.height=H;cv.getContext('2d').drawImage(im,sx,sy,sw,sh,0,0,W,H);cb(cv.toDataURL('image/jpeg',0.8))};im.src=r.result};r.readAsDataURL(f)}
 function pickImg(cb){const i=document.createElement('input');i.type='file';i.accept='image/*';i.style.display='none';document.body.appendChild(i);
 i.onchange=()=>{const f=i.files[0];i.remove();if(f)toCrop(f,cb)};i.click()}
-const modSlider=c=>`<div class="modsl"><input type="range" min="0" max="${MODS.length*2-1}" step="1" value="${mtC(c)?mtC(c)*2-1:0}" aria-label="${t('modules')}" oninput="const v=+this.value;this.value=v?2*Math.ceil(v/2)-1:0" onchange="const v=+this.value;setTimeout(()=>cMt(${c.id},v?Math.ceil(v/2):0),0)"></div>`;
-function cMt(id,v){const c=byId(id);if(!c)return;c.mt=Math.max(0,Math.min(MODS.length,Math.round(v)));go()}
 function charCard(c){const wide=!!cImg(c),tg=tgtC(c),nx=c.lvl<tg?LEVEL_COSTS[c.lvl-1]:Z,md=modToT(c),lvlRest=lvlToT(c);
-return `<section class="card bev p-3 space-y-2 relative"><button class="absolute ${c.fav?'text-mand':'text-mag'}" style="top:10px;right:10px" onclick="toggleFav(${c.id})" aria-label="${t('fav')}" aria-pressed="${!!c.fav}">${STAR(c.fav)}</button><div class="flex justify-center"><div class="relative${wide?' wide-wrap':''}" style="width:${wide?'min(100%,26rem)':'7rem'}">${bub(c,'',1,'div')}${c.img?`<button class="absolute text-mag font-bold px-2" style="${wide?'left:6px;top:6px':'left:100%;top:-8px'}" onclick="rmImg(${c.id})" aria-label="${t('remove_img')}">✕</button>`:''}</div></div>${c.img||c.key?'':`<div class="flex justify-center"><button class="btn bev text-xs" onclick="pickImg(d=>{byId(${c.id}).img=d;go()})">${t('import')}</button></div>`}<div class="flex justify-between items-center gap-2"><b class="ttl text-sm">${esc(cName(c))}</b><span class="flex items-center gap-1 shrink-0">${wikiBtn(c)}<button onclick="delChar(${c.id})" class="text-mag px-2" aria-label="${t('delete_char')}">${TRASH}</button></span></div>${dualSlider(c.id,c.lvl,tg,20,'c')}${boxes(MODS,c.lvl,c.mods,i=>`cMod(${c.id},${i},this.checked)`,'M')}${modSlider(c)}<div class="text-sm">${row(t('next_level'),nx)}${row(t('rest_to20').replace('20',tg),lvlRest)}${row(t('modules_left'),[md,0])}${row(t('total_full'),add(lvlRest,[md,0]),1)}</div></section>`}
+return `<section class="card bev p-3 space-y-2 relative"><button class="absolute ${c.fav?'text-mand':'text-mag'}" style="top:10px;right:10px" onclick="toggleFav(${c.id})" aria-label="${t('fav')}" aria-pressed="${!!c.fav}">${STAR(c.fav)}</button><div class="flex justify-center"><div class="relative${wide?' wide-wrap':''}" style="width:${wide?'min(100%,26rem)':'7rem'}">${bub(c,'',1,'div')}${c.img?`<button class="absolute text-mag font-bold px-2" style="${wide?'left:6px;top:6px':'left:100%;top:-8px'}" onclick="rmImg(${c.id})" aria-label="${t('remove_img')}">✕</button>`:''}</div></div>${c.img||c.key?'':`<div class="flex justify-center"><button class="btn bev text-xs" onclick="pickImg(d=>{byId(${c.id}).img=d;go()})">${t('import')}</button></div>`}<div class="flex justify-between items-center gap-2"><b class="ttl text-sm">${esc(cName(c))}</b><span class="flex items-center gap-1 shrink-0">${wikiBtn(c)}<button onclick="delChar(${c.id})" class="text-mag px-2" aria-label="${t('delete_char')}">${TRASH}</button></span></div>${dualSlider(c.id,c.lvl,tg,20,'c')}${modBoxes(c.lvl,tg,c.mods,i=>`cMod(${c.id},${i})`)}<div class="text-sm">${row(t('next_level'),nx)}${row(t('rest_to20').replace('20',tg),lvlRest)}${row(t('modules_left'),[md,0])}${row(t('total_full'),add(lvlRest,[md,0]),1)}</div></section>`}
 const byId=id=>S.chars.find(c=>c.id===id);
-function dLvl(v){D.lvl=v;MODS.forEach((m,i)=>{if(v<m[0])D.mods[i]=0});$('#dm').innerHTML=dBoxes()}
-function addChar(){S.chars.push({id:newId(),name:($('#cn').value.trim()||t('char')+' '+(S.chars.length+1)).slice(0,30),lvl:D.lvl,mods:[...D.mods],img:D.img,ind:D.ind||null,cls:D.cls||null,fav:0});D={lvl:1,mods:[0,0,0,0,0],img:null,ind:'',cls:''};UI.m=null;go()}
-function cLvl(id,v){const c=byId(id);c.lvl=v;MODS.forEach((m,i)=>{if(v<m[0])c.mods[i]=0});go()}
-function cMod(id,i,v){byId(id).mods[i]=+v;go()}
+function dLvl(v){D.lvl=v;MODS.forEach((m,i)=>{if(v<m[0]&&D.mods[i]===1)D.mods[i]=2});$('#dm').innerHTML=dBoxes()}
+function dMod(i){D.mods[i]=nextMod(D.mods[i],D.lvl>=MODS[i][0]);$('#dm').innerHTML=dBoxes()}
+function addChar(){S.chars.push({id:newId(),name:($('#cn').value.trim()||t('char')+' '+(S.chars.length+1)).slice(0,30),lvl:D.lvl,mods:[...D.mods],m3:1,img:D.img,ind:D.ind||null,cls:D.cls||null,fav:0});D={lvl:1,mods:[2,2,2,2,2],img:null,ind:'',cls:''};UI.m=null;go()}
+function cLvl(id,v){const c=byId(id),tg=tgtC(c);c.lvl=v;MODS.forEach((m,i)=>{if(m[0]>tg)c.mods[i]=0;else if(v<m[0]&&c.mods[i]===1)c.mods[i]=2});go()}
+function cMod(id,i){const c=byId(id);if(!c||tgtC(c)<MODS[i][0])return;c.mods[i]=nextMod(c.mods[i],c.lvl>=MODS[i][0]);go()}
 function rmImg(id){if(confirm(t(byId(id)?.key?'confirm_rm_img_key':'confirm_rm_img'))){byId(id).img=null;go()}}
 function delChar(id){if(confirm(t(byId(id)?.key?'confirm_rm_char_key':'confirm_del_char'))){S.chars=S.chars.filter(c=>c.id!==id);UI.m=null;go()}}
 
@@ -306,7 +306,7 @@ if(DUAL&&DUAL.d===d&&DUAL.tied){const T=DUAL.x0;if(v<T){x=v;y=T}else if(v>T){x=T
 else{x=+a.value;y=+b.value;if(w===0&&x>y)y=x;if(w===1&&y<x)x=y}
 a.value=x;b.value=y;d.style.setProperty('--a',(x-1)/(+d.dataset.max-1)*100+'%');d.style.setProperty('--b',(y-1)/(+d.dataset.max-1)*100+'%');d.parentNode.querySelector('.dv').textContent=x+' → '+y}
 function dualCommit(d){const x=+d.querySelector('.da').value,y=Math.max(+d.querySelector('.db').value,x);
-if(d.dataset.kind==='c'){const c=byId(+d.dataset.k);if(!c)return;if(x===c.lvl&&y===tgtC(c))return;c.lvl=x;c.tgt=y;MODS.forEach((m,i)=>{if(x<m[0])c.mods[i]=0});go();return}
+if(d.dataset.kind==='c'){const c=byId(+d.dataset.k);if(!c)return;if(x===c.lvl&&y===tgtC(c))return;c.lvl=x;c.tgt=y;MODS.forEach((m,i)=>{if(m[0]>y)c.mods[i]=0;else if(x<m[0]&&c.mods[i]===1)c.mods[i]=2});go();return}
 const p=S.ops[d.dataset.k];if(!p)return;
 if(x===p.lvl&&y===tgtOf(p))return;
 if(x!==p.lvl)p.done=0;p.lvl=x;p.tgt=y;OP_SKILLS.forEach((k,i)=>{if(x<k[0])p.sk[i]=0});go()}
