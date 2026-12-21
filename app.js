@@ -20,7 +20,7 @@ const touchSeen=()=>{try{localStorage.setItem(LAST_SEEN,String(Date.now()))}catc
 const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch{}touchSeen()};
 if(lastSeen0&&Date.now()-lastSeen0>=3600000){S.tab=0;save()}   // retour sur le Hangar après 1 h d'absence
 const go=()=>{save();render()};
-let D={lvl:1,mods:[2,2,2,2,2],img:null,ind:'',cls:''};
+let D={lvl:1,tgt:20,mods:[2,2,2,2,2],img:null,ind:'',cls:''};
 let P=null;   // brouillon d'un char de la boutique en cours de configuration (non sauvegardé)
 let UI={m:null,t:{h:false,o:false,a:false,c:false,f:false},f:{h:{o:false,ind:[],cls:[]},c:{o:false,ind:[],cls:[]}}};   // état d'affichage (fenêtre ouverte / sections dépliées), non sauvegardé
 
@@ -33,7 +33,7 @@ const slider=(max,v,cb)=>`<div class="flex items-center gap-2"><input type="rang
 const boxes=(L,lvl,ck,cb,p)=>`<div class="grid gap-1" style="grid-template-columns:repeat(${L.length},1fr)">${L.map((m,i)=>{const d=lvl<m[0];return `<label class="text-center text-xs ${d?'opacity-40':''}"><input type="checkbox" ${ck[i]&&!d?'checked':''} ${d?'disabled':''} onchange="${cb(i)}"><br>${p}${i+1}<br>${t('lvl_s')} ${m[0]}</label>`}).join('')}</div>`;
 const nextMod=(v,canOwn)=>v===0?2:(v===2?(canOwn?1:0):0);
 const modBoxes=(lvl,tgt,mods,cb)=>`<div class="space-y-1.5"><div class="grid gap-1.5" style="grid-template-columns:repeat(${MODS.length},1fr)">${MODS.map((m,i)=>{const dis=tgt<m[0],st=dis?0:(mods[i]===1&&lvl<m[0]?2:(mods[i]||0)),cls=st===1?'m-own':st===2?'m-plan':'m-off',lbl=st===1?t('mod_owned'):st===2?t('mod_planned'):t('mod_ignored');return `<button type="button" class="mod-chip bev ${cls}" ${dis?'disabled':`onclick="${cb(i)}"`} aria-label="${t('module')} ${i+1} (${lbl})"><span class="mc-id">M${i+1}</span><span class="mc-lv">${t('lvl_s')} ${m[0]}</span><span class="mc-st">${lbl}</span></button>`}).join('')}</div><div class="mod-leg">${t('mod_legend')}</div></div>`;
-const dBoxes=()=>modBoxes(D.lvl,20,D.mods,i=>`dMod(${i})`);
+const dBoxes=()=>modBoxes(D.lvl,tgtC(D),D.mods,i=>`dMod(${i})`);
 
 /* ---- Calculs de base ---- */
 const is100=c=>c.lvl>=20&&MODS.every((m,i)=>c.mods[i]===1);
@@ -56,7 +56,7 @@ function opRem(p){const l=p.lvl,t=tgtOf(p);if(l>=t)return{g:Z,a:Z,m:0};const cur
 const opNeed=()=>[owned().reduce((t,k)=>t+skLeft(S.ops[k]),0),0,opHC()];   // [Crédits aptitudes, Amél., Hypercrédits de déblocage]
 const isOp100=p=>p.own&&p.lvl>=30&&OP_SKILLS.every((_,i)=>p.sk[i]);
 const opsAllMax=()=>opList().every(k=>isOp100(S.ops[k]));
-const allOpsReallyMax=()=>Object.keys(OPS).every(k=>S.ops[k]&&isOp100(S.ops[k]));   // tous les opérateurs (sans filtre favoris)
+const canHideOps=()=>{const ow=Object.keys(OPS).filter(k=>S.ops[k]&&S.ops[k].own);return ow.length>0&&ow.every(k=>isOp100(S.ops[k]))};   // tous les opérateurs DÉBLOQUÉS sont maximisés (sans filtre favoris)
 const bpSum=(f,t=S.bps)=>BP_REWARDS.filter(f).reduce((s,r)=>{const m=t&&r[4]?2:1;return[s[0]+r[1]*m,s[1]+r[2]*m,s[2]+r[3]*m]},[0,0,0]);
 const withV2=(s,t)=>t===2?s.map((x,i)=>x+BP_V2[i]):s;
 const bpRest=()=>bpSum(r=>r[0]>S.bpl);
@@ -161,7 +161,7 @@ const left=[Math.max(0,need[0]-res[0]),Math.max(0,need[1]-res[1]),Math.max(0,nee
 return{need,inc:S.inc,dc:h.T,dop,allMax,res,left,...best,b,bestOp:bestFirst?opName(bestFirst):null}}
 
 /* ---- Fenêtre modale (bulles du Hangar & édition combats) ---- */
-const openM=(t,id)=>{if(t==='p')P={key:id,lvl:1,mods:[2,2,2,2,2]};UI.m=t==='c'?{t:'c',id}:t==='p'?{t:'p'}:t==='i'?{t:'i'}:t==='u'?{t:'u'}:{t:'a'};render()};
+const openM=(t,id)=>{if(t==='p')P={key:id,lvl:1,tgt:20,mods:[2,2,2,2,2]};UI.m=t==='c'?{t:'c',id}:t==='p'?{t:'p'}:t==='i'?{t:'i'}:t==='u'?{t:'u'}:{t:'a'};render()};
 const closeM=()=>{UI.m=null;P=null;render()};
 /* ---- Tableaux de nivellement (dépliables) ---- */
 const toggleT=k=>{UI.t[k]=!UI.t[k];render()};
@@ -227,11 +227,10 @@ function fTog(k,t,v){const a=UI.f[k][t],i=a.indexOf(v);i<0?a.push(v):a.splice(i,
 function vHangar0(){const h=hangar(),shop=CHARS.filter(x=>!S.chars.some(c=>c.key===x[0]));return `<section class="card bev p-3 space-y-1"><h2 class="text-mand text-sm">${t('total')}</h2>${row(t('levels'),h.L)}${row(t('modules'),h.M)}${row(t('total_full'),h.T,1)}</section>
 <section id="hangarZone" class="card bev p-3 space-y-2"><div class="flex justify-between items-center"><h2 class="text-mand text-sm">${t('my_hangar')}</h2><span class="flex items-center">${infoBtn('info_hangar')}${fBtn('h')}</span></div>${UI.f.h.o?filtHtml('h'):''}${GRID()}${S.chars.filter(c=>fPass('h',c)).map(c=>bub(c,`data-drag="${c.id}" data-from="h" onclick="hClick(${c.id})" oncontextmenu="return false"`)).join('')}</div></section>`
 +`<div id="shopZone" class="space-y-3"><div class="flex items-center gap-1"><button class="btn bev flex-1" onclick="toggleT('c')">${UI.t.c?'▲':'▼'} ${t('chars')}</button>${infoBtn('info_shop')}</div>${UI.t.c?`<section class="card bev p-3 space-y-2"><div class="flex justify-end">${fBtn('c')}</div>${UI.f.c.o?filtHtml('c'):''}${GRID()}${shop.filter(x=>fPass('c',{key:x[0]})).map(x=>bub({key:x[0]},`data-drag="${esc(x[0])}" data-from="s" onclick="shopClick(this.dataset.drag)" oncontextmenu="return false"`,0)).join('')}<button class="bubble add" onclick="openM('a')" aria-label="${t('create_char')}"><span class="pl">+</span><b>${t('create_char')}</b></button></div></section>`:''}</div>`}
-function addCat(key,to,open,cfg){const x=CHARS.find(x=>x[0]===key);if(!x||S.chars.some(c=>c.key===key))return;const n={id:newId(),key,name:x[1]||x[0],lvl:cfg?cfg.lvl:1,mods:cfg?[...cfg.mods]:[2,2,2,2,2],m3:1,img:null,fav:0},ti=to==null?-1:S.chars.findIndex(c=>c.id===to);S.chars.splice(ti<0?S.chars.length:ti,0,n);P=null;UI.m=open?{t:'c',id:n.id}:null;go()}
-function pCard(){const c={key:P.key,lvl:P.lvl,mods:P.mods,fav:0},nx=c.lvl<20?LEVEL_COSTS[c.lvl-1]:Z,md=MODS.reduce((s,m,i)=>c.mods[i]===2?s+m[1]:s,0),lvlRest=sumP(LEVEL_COSTS.slice(c.lvl-1));
-return `<section class="card bev p-3 space-y-2 relative"><button class="absolute text-mag font-bold px-2 text-lg" style="top:6px;right:8px" onclick="closeM()" aria-label="${t('close')}">✕</button><h2 class="text-mand text-sm pr-8">${t('add_to_hangar')}</h2><div class="flex justify-center"><div class="wide-wrap" style="width:min(100%,26rem)">${bub(c,'',1,'div')}</div></div><div class="flex justify-between items-center gap-2"><b class="ttl text-sm">${esc(cName(c))}</b>${wikiBtn(c)}</div>${slider(20,c.lvl,'pLvl(+this.value)')}${modBoxes(c.lvl,20,c.mods,i=>`pMod(${i})`)}<div class="text-sm">${row(t('next_level'),nx)}${row(t('rest_to20'),lvlRest)}${row(t('modules_left'),[md,0])}${row(t('total_full'),add(lvlRest,[md,0]),1)}</div><button class="btn bev w-full" onclick="pAdd()">${t('add')}</button></section>`}
-function pLvl(v){if(!P)return;P.lvl=v;MODS.forEach((m,i)=>{if(v<m[0]&&P.mods[i]===1)P.mods[i]=2});render()}
-function pMod(i){if(!P)return;P.mods[i]=nextMod(P.mods[i],P.lvl>=MODS[i][0]);render()}
+function addCat(key,to,open,cfg){const x=CHARS.find(x=>x[0]===key);if(!x||S.chars.some(c=>c.key===key))return;const n={id:newId(),key,name:x[1]||x[0],lvl:cfg?cfg.lvl:1,tgt:cfg?tgtC(cfg):20,mods:cfg?[...cfg.mods]:[2,2,2,2,2],m3:1,img:null,fav:0},ti=to==null?-1:S.chars.findIndex(c=>c.id===to);S.chars.splice(ti<0?S.chars.length:ti,0,n);P=null;UI.m=open?{t:'c',id:n.id}:null;go()}
+function pCard(){const c={key:P.key,lvl:P.lvl,mods:P.mods,fav:0},tg=tgtC(P),nx=P.lvl<tg?LEVEL_COSTS[P.lvl-1]:Z,md=modToT(P),lvlRest=lvlToT(P);
+return `<section class="card bev p-3 space-y-2 relative"><button class="absolute text-mag font-bold px-2 text-lg" style="top:6px;right:8px" onclick="closeM()" aria-label="${t('close')}">✕</button><h2 class="text-mand text-sm pr-8">${t('add_to_hangar')}</h2><div class="flex justify-center"><div class="wide-wrap" style="width:min(100%,26rem)">${bub(c,'',1,'div')}</div></div><div class="flex justify-between items-center gap-2"><b class="ttl text-sm">${esc(cName(c))}</b>${wikiBtn(c)}</div>${dualSlider('p',P.lvl,tg,20,'p')}${modBoxes(P.lvl,tg,P.mods,i=>`pMod(${i})`)}<div class="text-sm">${row(t('next_level'),nx)}${row(t('rest_to20').replace('20',tg),lvlRest)}${row(t('modules_left'),[md,0])}${row(t('total_full'),add(lvlRest,[md,0]),1)}</div><button class="btn bev w-full" onclick="pAdd()">${t('add')}</button></section>`}
+function pMod(i){if(!P||tgtC(P)<MODS[i][0])return;P.mods[i]=nextMod(P.mods[i],P.lvl>=MODS[i][0]);render()}
 function pAdd(){if(P)addCat(P.key,null,false,P)}
 function moveChar(id,to){const a=S.chars,i=a.findIndex(c=>c.id===id),ti=to==null?-1:a.findIndex(c=>c.id===to);if(i<0)return;const[c]=a.splice(i,1);a.splice(ti<0?a.length:ti,0,c);go()}
 function toggleFav(id){const a=S.chars,i=a.findIndex(c=>c.id===id);if(i<0)return;const c=a[i];c.fav=c.fav?0:1;a.splice(i,1);let j;if(c.fav){j=a.findIndex(x=>!x.fav);if(j<0)j=a.length}else j=a.reduce((m,x,k)=>x.fav?k+1:m,0);a.splice(j,0,c);go()}
@@ -259,7 +258,7 @@ if(d.from==='s'){if(tile)addCat(d.key,+tile.dataset.drag,true);else if(hz)addCat
 else if(tile&&tile!==d.el)moveChar(+d.key,+tile.dataset.drag);else if(!tile&&hz)moveChar(+d.key,null);else if(!tile&&t.closest('#shopZone'))delChar(+d.key)}}
 const dTagBtn=(t,v,l,col)=>`<button class="btn bev text-xs" data-t="${t}" data-v="${v}" ${D[t]===v?'style="background:#ff8a1f;color:#070e3a" ':''}onclick="dTag('${t}','${v}')">${col?`<span style="color:${col}">●</span> `:''}${l}</button>`;
 function dTag(t,v){D[t]=D[t]===v?'':v;document.querySelectorAll(`#dtags [data-t="${t}"]`).forEach(b=>{const on=b.dataset.v===D[t];b.style.background=on?'#ff8a1f':'';b.style.color=on?'#070e3a':''})}
-function addForm(){return `<section class="card bev p-3 space-y-2 relative"><button class="absolute text-mag font-bold px-2 text-lg" style="top:6px;right:8px" onclick="closeM()" aria-label="${t('close')}">✕</button><h2 class="text-mand text-sm pr-8">${t('add_char_title')}</h2><input id="cn" type="text" placeholder="${t('char_name')}" maxlength="30">${slider(20,D.lvl,'dLvl(+this.value)')}<div id="dm">${dBoxes()}</div><div id="dtags" class="space-y-2"><div class="text-xs">${t('industry')}</div><div class="tags">${Object.entries(INDUSTRIES).map(([v,l])=>dTagBtn('ind',v,t('ind_'+v,l))).join('')}</div><div class="text-xs">${t('class')}</div><div class="tags">${Object.entries(CLASSES).map(([v,[l,c]])=>dTagBtn('cls',v,t('cls_'+v,l),c)).join('')}</div></div><button class="btn bev w-full" onclick="addChar()">${t('add')}</button>
+function addForm(){return `<section class="card bev p-3 space-y-2 relative"><button class="absolute text-mag font-bold px-2 text-lg" style="top:6px;right:8px" onclick="closeM()" aria-label="${t('close')}">✕</button><h2 class="text-mand text-sm pr-8">${t('add_char_title')}</h2><input id="cn" type="text" placeholder="${t('char_name')}" maxlength="30">${dualSlider('d',D.lvl,tgtC(D),20,'d')}<div id="dm">${dBoxes()}</div><div id="dtags" class="space-y-2"><div class="text-xs">${t('industry')}</div><div class="tags">${Object.entries(INDUSTRIES).map(([v,l])=>dTagBtn('ind',v,t('ind_'+v,l))).join('')}</div><div class="text-xs">${t('class')}</div><div class="tags">${Object.entries(CLASSES).map(([v,[l,c]])=>dTagBtn('cls',v,t('cls_'+v,l),c)).join('')}</div></div><button class="btn bev w-full" onclick="addChar()">${t('add')}</button>
 <button class="btn bev w-full" onclick="pickImg(d=>{D.img=d;const e=$('#dimg');if(e)e.innerHTML=previewImg(d)})">${t('import_img')}</button><div id="dimg">${D.img?previewImg(D.img):''}</div></section>`}
 function previewImg(d){return `<img class="crop-16x10" src="${d}" alt="">`}
 function toCrop(f,cb){const r=new FileReader();r.onload=()=>{const im=new Image();im.onload=()=>{const W=480,H=300,w=im.width,h=im.height;let sx=0,sy=0,sw=w,sh=h;
@@ -270,9 +269,8 @@ i.onchange=()=>{const f=i.files[0];i.remove();if(f)toCrop(f,cb)};i.click()}
 function charCard(c){const wide=!!cImg(c),tg=tgtC(c),nx=c.lvl<tg?LEVEL_COSTS[c.lvl-1]:Z,md=modToT(c),lvlRest=lvlToT(c);
 return `<section class="card bev p-3 space-y-2 relative"><button class="absolute ${c.fav?'text-mand':'text-mag'}" style="top:10px;right:10px" onclick="toggleFav(${c.id})" aria-label="${t('fav')}" aria-pressed="${!!c.fav}">${STAR(c.fav)}</button><div class="flex justify-center"><div class="relative${wide?' wide-wrap':''}" style="width:${wide?'min(100%,26rem)':'7rem'}">${bub(c,'',1,'div')}${c.img?`<button class="absolute text-mag font-bold px-2" style="${wide?'left:6px;top:6px':'left:100%;top:-8px'}" onclick="rmImg(${c.id})" aria-label="${t('remove_img')}">✕</button>`:''}</div></div>${c.img||c.key?'':`<div class="flex justify-center"><button class="btn bev text-xs" onclick="pickImg(d=>{byId(${c.id}).img=d;go()})">${t('import')}</button></div>`}<div class="flex justify-between items-center gap-2"><b class="ttl text-sm">${esc(cName(c))}</b><span class="flex items-center gap-1 shrink-0">${wikiBtn(c)}<button onclick="delChar(${c.id})" class="text-mag px-2" aria-label="${t('delete_char')}">${TRASH}</button></span></div>${dualSlider(c.id,c.lvl,tg,20,'c')}${modBoxes(c.lvl,tg,c.mods,i=>`cMod(${c.id},${i})`)}<div class="text-sm">${row(t('next_level'),nx)}${row(t('rest_to20').replace('20',tg),lvlRest)}${row(t('modules_left'),[md,0])}${row(t('total_full'),add(lvlRest,[md,0]),1)}</div></section>`}
 const byId=id=>S.chars.find(c=>c.id===id);
-function dLvl(v){D.lvl=v;MODS.forEach((m,i)=>{if(v<m[0]&&D.mods[i]===1)D.mods[i]=2});$('#dm').innerHTML=dBoxes()}
-function dMod(i){D.mods[i]=nextMod(D.mods[i],D.lvl>=MODS[i][0]);$('#dm').innerHTML=dBoxes()}
-function addChar(){S.chars.push({id:newId(),name:($('#cn').value.trim()||t('char')+' '+(S.chars.length+1)).slice(0,30),lvl:D.lvl,mods:[...D.mods],m3:1,img:D.img,ind:D.ind||null,cls:D.cls||null,fav:0});D={lvl:1,mods:[2,2,2,2,2],img:null,ind:'',cls:''};UI.m=null;go()}
+function dMod(i){if(tgtC(D)<MODS[i][0])return;D.mods[i]=nextMod(D.mods[i],D.lvl>=MODS[i][0]);$('#dm').innerHTML=dBoxes()}
+function addChar(){S.chars.push({id:newId(),name:($('#cn').value.trim()||t('char')+' '+(S.chars.length+1)).slice(0,30),lvl:D.lvl,tgt:tgtC(D),mods:[...D.mods],m3:1,img:D.img,ind:D.ind||null,cls:D.cls||null,fav:0});D={lvl:1,tgt:20,mods:[2,2,2,2,2],img:null,ind:'',cls:''};UI.m=null;go()}
 function cLvl(id,v){const c=byId(id),tg=tgtC(c);c.lvl=v;MODS.forEach((m,i)=>{if(m[0]>tg)c.mods[i]=0;else if(v<m[0]&&c.mods[i]===1)c.mods[i]=2});go()}
 function cMod(id,i){const c=byId(id);if(!c||tgtC(c)<MODS[i][0])return;c.mods[i]=nextMod(c.mods[i],c.lvl>=MODS[i][0]);go()}
 function rmImg(id){if(confirm(t(byId(id)?.key?'confirm_rm_img_key':'confirm_rm_img'))){byId(id).img=null;go()}}
@@ -292,7 +290,7 @@ function doneForm(k){const p=S.ops[k],max=p?OP_MATCHES[p.lvl-1]:null;if(max==nul
 return `<section class="card bev p-3 space-y-3 relative"><button type="button" class="absolute text-mag font-bold px-2 text-lg" style="top:6px;right:8px" onclick="closeM()" aria-label="${t('close')}">✕</button><h2 class="text-mand text-sm pr-8">${esc(opName(k))}</h2><p class="text-sm">${tp('done_prompt',p.lvl,max)}</p><input id="doneIn" type="number" min="0" max="${max}" inputmode="numeric" value="" placeholder="${cur}" class="text-center text-lg font-bold" onkeydown="if(event.key==='Enter'){event.preventDefault();doneSave('${k}')}else if(event.key==='Escape'){closeM()}"><div class="flex gap-2"><button type="button" class="btn bev flex-1" onclick="closeM()">✕</button><button type="button" class="btn bev flex-1" style="background:#ff8a1f;color:#070e3a" onclick="doneSave('${k}')">OK</button></div></section>`}
 function doneSave(k){const p=S.ops[k],max=p?OP_MATCHES[p.lvl-1]:null;if(max==null){closeM();return}const raw=$('#doneIn')?.value??'';if(raw.trim()!=='')p.done=Math.min(max,Math.max(0,parseInt(raw,10)||0));UI.m=null;go()}
 const kvDone=(k,p)=>p.lvl>=30?kv(t('done'),t('max_level')):`<div class="flex justify-between items-center"><span>${tp('done_lvl',p.lvl)}</span><span class="flex items-center gap-1"><b class="text-mand">${Math.min(p.done||0,OP_MATCHES[p.lvl-1])} / ${OP_MATCHES[p.lvl-1]}</b><button class="text-xs opacity-60 px-1" onclick="opDone('${k}')" aria-label="${t('edit_done')}">✎</button></span></div>`;
-function dualSlider(k,lvl,tgt,max=30,kind='o'){const c=kind==='c',dv=c?`<b class="text-mand text-right text-sm shrink-0" style="min-width:5.5rem"><span class="dv">${lvl} → ${tgt}</span> <small>${t('lvl_s')}</small></b>`:`<b class="text-mand w-16 text-right text-sm dv">${lvl} → ${tgt}</b>`;
+function dualSlider(k,lvl,tgt,max=30,kind='o'){const c=kind!=='o',dv=c?`<b class="text-mand text-right text-sm shrink-0" style="min-width:5.5rem"><span class="dv">${lvl} → ${tgt}</span> <small>${t('lvl_s')}</small></b>`:`<b class="text-mand w-16 text-right text-sm dv">${lvl} → ${tgt}</b>`;
 return `<div class="flex items-center gap-2"><div class="dual${c?' lv':''}" data-k="${k}" data-max="${max}" data-kind="${kind}" style="--a:${(lvl-1)/(max-1)*100}%;--b:${(tgt-1)/(max-1)*100}%"><div class="dual-track"></div><div class="dual-fill"></div><input class="da" type="range" min="1" max="${max}" value="${lvl}" oninput="dualIn(this)" onchange="const d=this.closest('.dual');setTimeout(()=>dualCommit(d),0)"><input class="db" type="range" min="1" max="${max}" value="${tgt}" oninput="dualIn(this)" onchange="const d=this.closest('.dual');setTimeout(()=>dualCommit(d),0)"></div>${dv}${c?'':infoBtn('info_op_card')}</div>`}
 let DUAL=null;
 document.addEventListener('pointerdown',e=>{const d=e.target.closest&&e.target.closest('.dual');if(!d)return;const a=d.querySelector('.da'),b=d.querySelector('.db');DUAL={d,tied:a.value===b.value,x0:+a.value}},true);
@@ -303,6 +301,8 @@ if(DUAL&&DUAL.d===d&&DUAL.tied){const T=DUAL.x0;if(v<T){x=v;y=T}else if(v>T){x=T
 else{x=+a.value;y=+b.value;if(w===0&&x>y)y=x;if(w===1&&y<x)x=y}
 a.value=x;b.value=y;d.style.setProperty('--a',(x-1)/(+d.dataset.max-1)*100+'%');d.style.setProperty('--b',(y-1)/(+d.dataset.max-1)*100+'%');d.parentNode.querySelector('.dv').textContent=x+' → '+y}
 function dualCommit(d){const x=+d.querySelector('.da').value,y=Math.max(+d.querySelector('.db').value,x);
+if(d.dataset.kind==='p'){if(!P||(x===P.lvl&&y===tgtC(P)))return;P.lvl=x;P.tgt=y;MODS.forEach((m,i)=>{if(m[0]>y)P.mods[i]=0;else if(x<m[0]&&P.mods[i]===1)P.mods[i]=2});render();return}
+if(d.dataset.kind==='d'){if(x===D.lvl&&y===tgtC(D))return;D.lvl=x;D.tgt=y;MODS.forEach((m,i)=>{if(m[0]>y)D.mods[i]=0;else if(x<m[0]&&D.mods[i]===1)D.mods[i]=2});const dm=$('#dm');if(dm)dm.innerHTML=dBoxes();return}
 if(d.dataset.kind==='c'){const c=byId(+d.dataset.k);if(!c)return;if(x===c.lvl&&y===tgtC(c))return;c.lvl=x;c.tgt=y;MODS.forEach((m,i)=>{if(m[0]>y)c.mods[i]=0;else if(x<m[0]&&c.mods[i]===1)c.mods[i]=2});go();return}
 const p=S.ops[d.dataset.k];if(!p)return;
 if(x===p.lvl&&y===tgtOf(p))return;
@@ -367,7 +367,7 @@ const TABS=[['assets/tanks.png','tab_hangar'],['assets/iconhank.png','tab_ops'],
 function render(){checkBpReset();
 if(S.hideOps===1&&S.tab===1)S.tab=0;
 if(!(S.tab>=0&&S.tab<=3))S.tab=0;
-const maxed=allOpsReallyMax();if(!maxed&&S.opsHideAsk){S.opsHideAsk=0;save()}
+const maxed=canHideOps();if(!maxed&&S.opsHideAsk){S.opsHideAsk=0;save()}
 if(!UI.m&&maxed&&!S.hideOps&&!S.opsHideAsk)UI.m={t:'h'};
 const nv=$('#nav');nv.className='fixed bottom-0 inset-x-0 grid '+(S.hideOps===1?'grid-cols-2':'grid-cols-3')+' bg-royal border-t-2 border-mag';
 nv.innerHTML=TABS.map((tb,i)=>[tb,i]).filter(([,i])=>!(i===1&&S.hideOps===1)).map(([tb,i])=>`<button onclick="S.tab=${i};UI.m=null;go()" class="py-2 ttl text-[9px] flex flex-col items-center justify-start gap-1 min-w-0 ${S.tab===i?'text-mand bg-night':'opacity-70'}"><span class="w-7 h-7 flex items-center justify-center"><img src="${tb[0]}" alt="" class="w-7 h-7 object-contain"></span><span class="leading-none">${t(tb[1])}</span></button>`).join('');
@@ -390,18 +390,15 @@ function infoHtml(k){return `<section class="card bev p-3 space-y-2 relative"><b
 function aboutHtml(){return `<section class="card bev p-3 space-y-2 relative"><button class="absolute text-mag font-bold px-2 text-lg" style="top:6px;right:8px" onclick="closeM()" aria-label="${t('close')}">✕</button><h2 class="text-mand text-sm pr-8">${t('about_title')}</h2>
 <p class="text-xs font-bold">${t('about_copy')}</p>
 <p class="text-xs opacity-80 leading-relaxed">${t('about_desc')}</p>
-<p class="text-xs opacity-70">${t('about_ver')}</p>
-<div class="border-t border-mag/40 pt-2 space-y-1 text-xs"><div class="font-bold">${t('about_contact')}</div>
-<div class="flex justify-between gap-2"><span>${t('contact_nick')}</span><b class="text-mand">Kayden</b></div>
-<div class="flex justify-between gap-2"><span>${t('contact_yt')}</span><a class="text-mand underline break-all text-right" href="https://youtube.com/@kayden-x4x" target="_blank" rel="noopener noreferrer">youtube.com/@kayden-x4x</a></div>
-<div class="flex justify-between gap-2"><span>${t('contact_mail')}</span><a class="text-mand underline break-all text-right" href="mailto:kayden-tank-a-boom.customer234@aleeas.com">kayden-tank-a-boom.customer234@aleeas.com</a></div></div>
+<p class="text-xs text-mand font-bold text-right">— Kayden</p>
+<div class="flex justify-center gap-3 pt-1"><a class="w-11 h-11 inline-flex items-center justify-center bg-night border border-mag bev" href="https://youtube.com/@kayden-x4x" target="_blank" rel="noopener noreferrer" aria-label="${t('contact_yt')}" title="${t('contact_yt')}"><svg viewBox="0 0 24 24" class="w-6 h-6" aria-hidden="true"><rect x="1.5" y="4.5" width="21" height="15" rx="4.5" fill="#ff0000"/><polygon points="10 8.8 16 12 10 15.2" fill="#fff"/></svg></a><a class="w-11 h-11 inline-flex items-center justify-center bg-night border border-mag bev text-mand" href="mailto:kayden-tank-a-boom.customer234@aleeas.com" aria-label="${t('contact_mail')}" title="${t('contact_mail')}"><svg viewBox="0 0 24 24" class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><polyline points="3 7 12 13 21 7"/></svg></a></div>
 <button type="button" class="w-full text-xs opacity-60 underline pt-1" onclick="openM('u')">${t('notes_btn')}</button></section>`}
 function notesHtml(){return `<section class="card bev p-3 space-y-2 relative"><button class="absolute text-mag font-bold px-2 text-lg" style="top:6px;right:8px" onclick="closeM()" aria-label="${t('close')}">✕</button><h2 class="text-mand text-sm pr-8">${t('notes_title')}</h2><ul class="list-disc pl-4 text-sm space-y-1">${t('notes_body').split('\n').map(l=>`<li>${l}</li>`).join('')}</ul><button class="btn bev w-full" onclick="openM('i')">${t('back')}</button></section>`}
 /* ---- Masquage de l'onglet Opérateurs ---- */
 function hideAskHtml(){return `<section class="card bev p-3 space-y-3"><h2 class="text-mand text-sm">${t('tab_ops')}</h2><p class="text-sm">${t('hide_ops_ask')}</p><div class="flex gap-2"><button type="button" class="btn bev flex-1" onclick="hideAsk(0)">${t('no')}</button><button type="button" class="btn bev flex-1" style="background:#ff8a1f;color:#070e3a" onclick="hideAsk(1)">${t('yes')}</button></div></section>`}
 function hideAsk(y){if(y){S.hideOps=1;if(S.tab===1)S.tab=0}else S.opsHideAsk=1;UI.m=null;go()}
 function setHideOps(v){S.hideOps=v?1:0;if(!v)S.opsHideAsk=1;if(S.hideOps&&S.tab===1)S.tab=0;go()}
-function opsTabHtml(){return `<section class="card bev p-3 space-y-2"><h2 class="text-mand text-sm">${t('tab_ops')}</h2><label class="flex items-center gap-2 text-sm"><input type="checkbox" ${S.hideOps?'checked':''} onchange="setHideOps(this.checked)"> ${t('hide_ops_opt')}</label></section>`}
+function opsTabHtml(){if(!canHideOps()&&!S.hideOps)return '';return `<section class="card bev p-3 space-y-2"><h2 class="text-mand text-sm">${t('tab_ops')}</h2><label class="flex items-center gap-2 text-sm"><input type="checkbox" ${S.hideOps?'checked':''} onchange="setHideOps(this.checked)"> ${t('hide_ops_opt')}</label></section>`}
 function langHtml(){return `<section class="card bev p-3 space-y-2"><h2 class="text-mand text-sm">${t('language')}</h2><select onchange="setLang(this.value)" aria-label="${t('language')}">${Object.entries(LANG_META).map(([c,m])=>`<option value="${c}"${S.lang===c?' selected':''}>${m.name}</option>`).join('')}</select></section>`}
 function setLang(v){if(LANG_META.hasOwnProperty(v)){S.lang=v;go()}}
 function vSet(){return `<h1 class="ttl text-mand text-sm">${t('tab_settings')}</h1>${langHtml()}${dispHtml()}${opsTabHtml()}${bpSetHtml()}${ioHtml()}`}
