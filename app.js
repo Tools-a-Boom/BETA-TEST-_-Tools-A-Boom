@@ -1,4 +1,11 @@
 const KEY='tab_companion_v1';
+/* Notes de mise à jour : affichées une seule fois par version du site (APP_VER). Clé hors de S (donc hors exports .zip), lue AVANT tout save() */
+const SEEN_VER='tab_seen_ver';
+let hadSave=false,seenVer='',needNotes=false;
+try{hadSave=localStorage.getItem(KEY)!==null}catch{}
+try{seenVer=localStorage.getItem(SEEN_VER)||''}catch{}
+const markVerSeen=()=>{try{localStorage.setItem(SEEN_VER,APP_VER)}catch{}needNotes=false};
+if(!hadSave)markVerSeen();else needNotes=seenVer!==APP_VER;   // nouveau visiteur : pas d'historique qu'il ne connaît pas
 
 const ic=f=>`<img src="assets/${f}" alt="" class="cur-ic">`;
 const CR=ic('credits.png'),AM=ic('upcreds.png'),HC=ic('hypercredits.png');
@@ -162,7 +169,7 @@ return{need,inc:S.inc,dc:h.T,dop,allMax,res,left,...best,b,bestOp:bestFirst?opNa
 
 /* ---- Fenêtre modale (bulles du Hangar & édition combats) ---- */
 const openM=(t,id)=>{if(t==='p')P={key:id,lvl:1,tgt:20,mods:[2,2,2,2,2]};UI.m=t==='c'?{t:'c',id}:t==='p'?{t:'p'}:t==='i'?{t:'i'}:t==='u'?{t:'u'}:{t:'a'};render()};
-const closeM=()=>{UI.m=null;P=null;render()};
+const closeM=()=>{if(UI.m&&UI.m.t==='u'&&UI.m.auto)markVerSeen();UI.m=null;P=null;render()};
 /* ---- Tableaux de nivellement (dépliables) ---- */
 const toggleT=k=>{UI.t[k]=!UI.t[k];render()};
 const lvlTbl=(head,rows)=>`<div class="overflow-x-auto"><table class="lvl-tbl"><thead><tr>${head.map(h=>`<th>${h}</th>`).join('')}</tr></thead><tbody>${rows.map(r=>`<tr>${r.map(c=>`<td>${c}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
@@ -393,7 +400,7 @@ function aboutHtml(){return `<section class="card bev p-3 space-y-2 relative"><b
 <p class="text-xs text-mand font-bold text-right">— Kayden</p>
 <div class="flex justify-center gap-3 pt-1"><a class="w-11 h-11 inline-flex items-center justify-center bg-night border border-mag bev" href="https://youtube.com/@kayden-x4x" target="_blank" rel="noopener noreferrer" aria-label="${t('contact_yt')}" title="${t('contact_yt')}"><svg viewBox="0 0 24 24" class="w-6 h-6" aria-hidden="true"><rect x="1.5" y="4.5" width="21" height="15" rx="4.5" fill="#ff0000"/><polygon points="10 8.8 16 12 10 15.2" fill="#fff"/></svg></a><a class="w-11 h-11 inline-flex items-center justify-center bg-night border border-mag bev text-mand" href="mailto:kayden-tank-a-boom.customer234@aleeas.com" aria-label="${t('contact_mail')}" title="${t('contact_mail')}"><svg viewBox="0 0 24 24" class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><polyline points="3 7 12 13 21 7"/></svg></a></div>
 <button type="button" class="w-full text-xs opacity-60 underline pt-1" onclick="openM('u')">${t('notes_btn')}</button></section>`}
-function notesHtml(){return `<section class="card bev p-3 space-y-2 relative"><button class="absolute text-mag font-bold px-2 text-lg" style="top:6px;right:8px" onclick="closeM()" aria-label="${t('close')}">✕</button><h2 class="text-mand text-sm pr-8">${t('notes_title')}</h2><ul class="list-disc pl-4 text-sm space-y-1">${t('notes_body').split('\n').map(l=>`<li>${l}</li>`).join('')}</ul><button class="btn bev w-full" onclick="openM('i')">${t('back')}</button></section>`}
+function notesHtml(){return `<section class="card bev p-3 space-y-2 relative"><button class="absolute text-mag font-bold px-2 text-lg" style="top:6px;right:8px" onclick="closeM()" aria-label="${t('close')}">✕</button><h2 class="text-mand text-sm pr-8">${t('notes_title')}</h2><ul class="list-disc pl-4 text-sm space-y-1">${t('notes_body').split('\n').map(l=>`<li>${l}</li>`).join('')}</ul>${UI.m&&UI.m.auto?`<button class="btn bev w-full" onclick="closeM()">${t('close')}</button>`:`<button class="btn bev w-full" onclick="openM('i')">${t('back')}</button>`}</section>`}
 /* ---- Masquage de l'onglet Opérateurs ---- */
 function hideAskHtml(){return `<section class="card bev p-3 space-y-3"><h2 class="text-mand text-sm">${t('tab_ops')}</h2><p class="text-sm">${t('hide_ops_ask')}</p><div class="flex gap-2"><button type="button" class="btn bev flex-1" onclick="hideAsk(0)">${t('no')}</button><button type="button" class="btn bev flex-1" style="background:#ff8a1f;color:#070e3a" onclick="hideAsk(1)">${t('yes')}</button></div></section>`}
 function hideAsk(y){if(y){S.hideOps=1;if(S.tab===1)S.tab=0}else S.opsHideAsk=1;UI.m=null;go()}
@@ -411,6 +418,7 @@ S={...def(),...o};fixS();fixRes();fixInc();fixLang();fixStats();fixHide();checkB
 setInterval(()=>checkBpReset(Date.now(),true),15000);
 document.addEventListener('visibilitychange',()=>{if(document.hidden)touchSeen();else checkBpReset(Date.now(),true)});
 addEventListener('pagehide',touchSeen);
+if(needNotes)UI.m={t:'u',auto:1};   // avant le premier rendu : passe devant l'invite de masquage de l'onglet Opérateurs
 render();
 /* ---- Cache des images : service worker (sw.js), nécessite HTTPS (GitHub Pages) ---- */
 if('serviceWorker' in navigator)addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));

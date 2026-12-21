@@ -1,4 +1,5 @@
 /* ================= DONNÉES (à mettre à jour ici) ================= */
+const APP_VER='0.30.3-1';   // identifiant de version du SITE (indépendant de la version du jeu) : à incrémenter à chaque mise à jour pour réafficher une fois les Notes de mise à jour
 // Chars : [Crédits, Crédits d'amél.] pour passer au niveau 2, 3 ... 20
 const LEVEL_COSTS=[[100,45],[225,110],[405,195],[640,310],[930,450],[1280,615],[1680,810],[2140,1130],[2655,1280],[3225,1555],[3860,1860],[4545,2190],[5290,2550],[6095,2935],[6955,3350],[7880,3795],[8855,4265],[9895,4765],[10995,5295]];
 // Modules : [niveau requis, coût en Crédits]
