@@ -4,7 +4,8 @@ const ic=f=>`<img src="assets/${f}" alt="" class="cur-ic">`;
 const CR=ic('credits.png'),AM=ic('upcreds.png'),HC=ic('hypercredits.png');
 const Z=[0,0],add=(a,b)=>[a[0]+b[0],a[1]+b[1]],sumP=a=>a.reduce(add,Z),$=s=>document.querySelector(s),
 fmt=n=>Math.round(n).toLocaleString((LANG_META[S.lang]||LANG_META.en).locale),esc=s=>s.replace(/[&<>\"']/g,c=>'&#'+c.charCodeAt(0)+';');
-const def=()=>({tab:0,chars:[],ops:Object.fromEntries(Object.keys(OPS).map(k=>[k,{own:+!OPS[k].price,lvl:1,tgt:30,done:0,sk:[0,0,0,0],fav:0}])),act:SIM.act,stats:{min:SIM.min},bpl:1,bps:0,bpr:0,bpc:null,cols:3,res:[0,0,0],inc:{ch:1,op:1},lang:detectLang()});
+const def=()=>({tab:0,chars:[],ops:Object.fromEntries(Object.keys(OPS).map(k=>[k,{own:+!OPS[k].price,lvl:1,tgt:30,done:0,sk:[0,0,0,0],fav:0}])),act:SIM.act,hideOps:0,opsHideAsk:0,bpl:1,bps:0,bpr:0,bpc:null,cols:3,res:[0,0,0],inc:{ch:1,op:1},lang:detectLang()});
+const LAST_SEEN='tab_last_seen';const lastSeen0=(()=>{try{return +localStorage.getItem(LAST_SEEN)||0}catch{return 0}})();   // lu AVANT toute sauvegarde ; clé hors de S (donc hors exports .zip)
 let S;try{S={...def(),...JSON.parse(localStorage.getItem(KEY))}}catch{S=def()}
 const fixS=()=>S.chars.forEach(c=>{if(c.fav===undefined)c.fav=1;if(!Array.isArray(c.mods)||c.mods.length!==MODS.length)c.mods=[0,0,0,0,0];const tg=Math.min(20,Math.max(c.tgt||20,c.lvl||1));if(!c.m3){const mt=Number.isFinite(c.mt)?Math.min(MODS.length,Math.max(0,Math.round(c.mt))):MODS.length;c.mods=MODS.map((m,i)=>c.mods[i]===1&&c.lvl>=m[0]?1:(i<mt&&m[0]<=tg?2:0));delete c.mt;c.m3=1}else{c.mods=MODS.map((m,i)=>{const v=c.mods[i];if(m[0]>tg)return 0;if(v===1)return c.lvl>=m[0]?1:2;return v===2?2:0})}});fixS();   // chars créés avant les favoris / modules à 3 états (0 = ignoré, 1 = acquis, 2 = à acheter)
 const RES_MAX=999999999;   // plafond de saisie des ressources actuelles (évite débordements de mise en page et pertes de précision)
@@ -12,13 +13,16 @@ const clampRes=v=>Math.min(RES_MAX,Math.max(0,Math.floor(+v||0)));
 const fixRes=()=>{S.res=Array.isArray(S.res)&&S.res.length===3?S.res.map(clampRes):[0,0,0]};fixRes();
 const fixInc=()=>{const i=S.inc||{};S.inc={ch:i.ch===0?0:1,op:i.op===0?0:1}};fixInc();   // dépenses incluses dans le pronostic (1 = oui) ; anciennes sauvegardes : tout inclus
 const fixLang=()=>{if(!LANG_META.hasOwnProperty(S.lang))S.lang=detectLang()};fixLang();   // langue invalide ou absente : langue du navigateur
-const fixStats=()=>{delete S.lg;const m=S.stats&&S.stats.min;S.stats={min:(typeof m==='number'&&m>=0)?m:SIM.min}};fixStats();   // anciennes sauvegardes : retire la Ligue et les stats victoires/trophées
+const fixStats=()=>{delete S.lg;delete S.stats};fixStats();   // anciennes sauvegardes : retire la Ligue et les anciennes stats (durée de match désormais fixe)
+const fixHide=()=>{S.hideOps=+S.hideOps===1?1:0;S.opsHideAsk=+S.opsHideAsk===1?1:0};fixHide();   // masquage de l'onglet Opérateurs : 0 ou 1
 const newId=()=>{let i=Date.now();while(S.chars.some(c=>c.id===i))i++;return i};
-const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch{}};
+const touchSeen=()=>{try{localStorage.setItem(LAST_SEEN,String(Date.now()))}catch{}};
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch{}touchSeen()};
+if(lastSeen0&&Date.now()-lastSeen0>=3600000){S.tab=0;save()}   // retour sur le Hangar après 1 h d'absence
 const go=()=>{save();render()};
 let D={lvl:1,mods:[2,2,2,2,2],img:null,ind:'',cls:''};
 let P=null;   // brouillon d'un char de la boutique en cours de configuration (non sauvegardé)
-let UI={m:null,t:{h:false,o:false,s:false,a:false,c:false,f:false},g:{philo:false,favs:false,math:false},f:{h:{o:false,ind:[],cls:[]},c:{o:false,ind:[],cls:[]}}};   // état d'affichage (fenêtre ouverte / sections dépliées), non sauvegardé
+let UI={m:null,t:{h:false,o:false,a:false,c:false,f:false},f:{h:{o:false,ind:[],cls:[]},c:{o:false,ind:[],cls:[]}}};   // état d'affichage (fenêtre ouverte / sections dépliées), non sauvegardé
 
 /* row : accepte [Crédits, Crédits d'amél., Hypercrédits] ; les HC ne s'affichent que s'ils sont > 0 */
 const row=(l,v,b)=>{const p=[];if(v[0]||(!v[1]&&!v[2]))p.push(fmt(v[0])+' '+CR);if(v[1])p.push(fmt(v[1])+' '+AM);if(v[2])p.push(fmt(v[2])+' '+HC);return `<div class="flex justify-between gap-2 ${b?'text-mand font-bold':''}"><span>${l}</span><span class="text-right">${p.join(' · ')}</span></div>`};
@@ -52,14 +56,14 @@ function opRem(p){const l=p.lvl,t=tgtOf(p);if(l>=t)return{g:Z,a:Z,m:0};const cur
 const opNeed=()=>[owned().reduce((t,k)=>t+skLeft(S.ops[k]),0),0,opHC()];   // [Crédits aptitudes, Amél., Hypercrédits de déblocage]
 const isOp100=p=>p.own&&p.lvl>=30&&OP_SKILLS.every((_,i)=>p.sk[i]);
 const opsAllMax=()=>opList().every(k=>isOp100(S.ops[k]));
+const allOpsReallyMax=()=>Object.keys(OPS).every(k=>S.ops[k]&&isOp100(S.ops[k]));   // tous les opérateurs (sans filtre favoris)
 const bpSum=(f,t=S.bps)=>BP_REWARDS.filter(f).reduce((s,r)=>{const m=t&&r[4]?2:1;return[s[0]+r[1]*m,s[1]+r[2]*m,s[2]+r[3]*m]},[0,0,0]);
 const withV2=(s,t)=>t===2?s.map((x,i)=>x+BP_V2[i]):s;
 const bpRest=()=>bpSum(r=>r[0]>S.bpl);
 const bpGot=()=>withV2(bpSum(r=>r[0]<=S.bpl),S.bps);
 
 /* ---- Rythme de jeu & quota de farm ---- */
-const gs=k=>S.stats[k]??SIM[k];
-const matchMin=()=>gs('min')+SIM.extra;   // durée du match + temps hors combat (non paramétrable)
+const matchMin=()=>SIM.min+SIM.extra;   // durée du match (fixe) + temps hors combat : non paramétrables
 const crDay=()=>Math.min(DAILY_CAP,S.act*CR_PER_FIGHT);
 const capHit=()=>S.act*CR_PER_FIGHT>=DAILY_CAP;
 
@@ -157,11 +161,10 @@ const left=[Math.max(0,need[0]-res[0]),Math.max(0,need[1]-res[1]),Math.max(0,nee
 return{need,inc:S.inc,dc:h.T,dop,allMax,res,left,...best,b,bestOp:bestFirst?opName(bestFirst):null}}
 
 /* ---- Fenêtre modale (bulles du Hangar & édition combats) ---- */
-const openM=(t,id)=>{if(t==='p')P={key:id,lvl:1,mods:[2,2,2,2,2]};UI.m=t==='c'?{t:'c',id}:t==='p'?{t:'p'}:t==='i'?{t:'i'}:{t:'a'};render()};
+const openM=(t,id)=>{if(t==='p')P={key:id,lvl:1,mods:[2,2,2,2,2]};UI.m=t==='c'?{t:'c',id}:t==='p'?{t:'p'}:t==='i'?{t:'i'}:t==='u'?{t:'u'}:{t:'a'};render()};
 const closeM=()=>{UI.m=null;P=null;render()};
 /* ---- Tableaux de nivellement (dépliables) ---- */
 const toggleT=k=>{UI.t[k]=!UI.t[k];render()};
-const toggleG=k=>{UI.g[k]=!UI.g[k];renderModal()};
 const lvlTbl=(head,rows)=>`<div class="overflow-x-auto"><table class="lvl-tbl"><thead><tr>${head.map(h=>`<th>${h}</th>`).join('')}</tr></thead><tbody>${rows.map(r=>`<tr>${r.map(c=>`<td>${c}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
 const pair=v=>`${fmt(v[0])} ${CR}`+(v[1]?` · ${fmt(v[1])} ${AM}`:'');
 const foldable=(k,title,html)=>`<button class="btn bev w-full" onclick="toggleT('${k}')">${UI.t[k]?'▲ '+t('hide_table'):'▼ '+title}</button>${UI.t[k]?`<section class="card bev p-3 space-y-3">${html}</section>`:''}`;
@@ -191,10 +194,12 @@ else if(UI.m.t==='i')body=aboutHtml();
 else if(UI.m.t==='n')body=infoHtml(UI.m.k);
 else if(UI.m.t==='d')body=doneForm(UI.m.k);
 else if(UI.m.t==='r')body=resForm(UI.m.i);
+else if(UI.m.t==='u')body=notesHtml();
+else if(UI.m.t==='h')body=hideAskHtml();
 else if(UI.m.t==='p'){if(!P){UI.m=null;m.className='';m.innerHTML='';return}body=pCard()}
 else{const c=byId(UI.m.id);if(!c){UI.m=null;m.className='';m.innerHTML='';return}body=charCard(c)}
 m.className='open';
-let down=false;m.onpointerdown=e=>{down=e.target===m};m.onclick=e=>{const ok=down&&e.target===m;down=false;if(ok)closeM()};
+let down=false;m.onpointerdown=e=>{down=e.target===m};m.onclick=e=>{const ok=down&&e.target===m&&UI.m&&UI.m.t!=='h';down=false;if(ok)closeM()};
 m.innerHTML=`<div>${UI.m.t!=='c'?body:body.replace('</section>','<button class="btn bev w-full mt-2" onclick="closeM()">'+t('close')+'</button></section>')}</div>`;
 if(UI.m.t==='d'||UI.m.t==='r'){const inp=$(UI.m.t==='d'?'#doneIn':'#resInp');if(inp)inp.focus()}}
 
@@ -314,18 +319,11 @@ function resSave(i){const raw=$('#resInp')?.value??'';if(raw.trim()!=='')S.res[i
 
 /* ---- Onglet 3 : Récompenses ---- */
 const CYC='<svg viewBox="0 0 24 24" class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>';
-function statsHtml(){const v=k=>gs(k),mm=matchMin();const inp=(k,l,step,val)=>`<label class="text-xs flex justify-between items-center gap-2"><span>${l}</span><input type="number" step="${step}" min="0" value="${val}" style="width:6rem" onchange="statsIn('${k}',this.value)"></label>`;
-const det=`<div class="space-y-2 border-t border-mag/40 pt-2">
-${inp('min',t('avg_match_min'),'0.01',v('min'))}
-<button class="btn bev text-xs" onclick="statsReset()">${t('reset_defaults')}</button></div>`;
+function statsHtml(){const mm=matchMin();
 return `<section id="statsBlock" class="card bev p-3 space-y-2">${hdr(t('match_stats'),'info_stats')}
 <div class="flex items-center gap-2 text-xs"><span class="w-28">${t('matches_day')}</span><input id="actS" type="range" min="1" max="${MAXACT}" value="${S.act}" oninput="actSync(this.value)"><b id="actV" class="text-mand w-12 text-right">${S.act}</b></div>
 <div class="flex items-center gap-2 text-xs"><span class="w-28">${t('play_time_day')}</span><input id="timeS" type="range" min="${mm}" max="${MAXACT*mm}" step="${mm}" value="${S.act*mm}" oninput="timeSync(this.value)"><b id="timeV" class="text-mand w-20 text-right">${hm(S.act*mm)}</b></div>
-<div id="crp" class="text-sm text-right"></div>
-<button class="btn bev w-full text-xs" onclick="toggleT('s')">${UI.t.s?'▲ '+t('hide_stats'):'▼ '+t('stats_details')}</button>${UI.t.s?det:''}</section>`}
-function statsRefresh(){const b=$('#statsBlock');if(S.tab===2&&b){b.outerHTML=statsHtml();upd3();return}render()}
-function statsIn(k,v){const n=+v;if(!(n>=0)||v==='')return;S.stats[k]=n;save();statsRefresh()}
-function statsReset(){S.stats={min:SIM.min};S.act=SIM.act;save();statsRefresh()}
+<div id="crp" class="text-sm text-right"></div></section>`}
 
 function vEval(){const ms=Math.max(0,nextReset(Date.now())-Date.now()),nr=`${Math.floor(ms/864e5)}${t('unit_d')} ${Math.floor(ms%864e5/36e5)}${t('unit_h')}`;
 const vip=(n,l)=>`<div class="flex items-center gap-2"><label class="flex items-center gap-2 text-sm flex-1"><input type="checkbox" ${S.bps===n?'checked':''} onchange="bpStd(${n},this.checked)"> ${l}</label><button class="cycle-btn ${S.bpr===n?'on':''}" onclick="bpRec(${n})" aria-pressed="${S.bpr===n}" aria-label="${t('recurrence')} ${l}" title="${t('recurrence')}">${CYC}</button></div>`;
@@ -365,9 +363,15 @@ e.innerHTML=expRow(t('exp_chars'),c.dc,c.inc.ch,'ch')+(c.allMax?'':expRow(t('exp
 +sep+dRow}
 
 const GEAR='<svg viewBox="0 0 24 24" class="w-7 h-7" fill="none" stroke="currentColor"><circle cx="12" cy="12" r="6.5" stroke-width="2.4"/><circle cx="12" cy="12" r="2.2" fill="currentColor" stroke="none"/><g stroke-width="3.4"><line x1="12" y1="1.8" x2="12" y2="5.4"/><line x1="12" y1="1.8" x2="12" y2="5.4" transform="rotate(45 12 12)"/><line x1="12" y1="1.8" x2="12" y2="5.4" transform="rotate(90 12 12)"/><line x1="12" y1="1.8" x2="12" y2="5.4" transform="rotate(135 12 12)"/><line x1="12" y1="1.8" x2="12" y2="5.4" transform="rotate(180 12 12)"/><line x1="12" y1="1.8" x2="12" y2="5.4" transform="rotate(225 12 12)"/><line x1="12" y1="1.8" x2="12" y2="5.4" transform="rotate(270 12 12)"/><line x1="12" y1="1.8" x2="12" y2="5.4" transform="rotate(315 12 12)"/></g></svg>';
-const TABS=[['assets/tanks.png','tab_hangar'],['assets/iconhank.png','tab_ops'],['assets/trophy.png','tab_rewards'],['gear','tab_settings']];
-function render(){checkBpReset();$('#nav').innerHTML=TABS.map((tb,i)=>`<button onclick="S.tab=${i};UI.m=null;go()" class="py-2 ttl text-[9px] flex flex-col items-center justify-start gap-1 min-w-0 ${S.tab==i?'text-mand bg-night':'opacity-70'}"><span class="w-7 h-7 flex items-center justify-center">${tb[0]==='gear'?GEAR:`<img src="${tb[0]}" alt="" class="w-7 h-7 object-contain">`}</span><span class="leading-none">${t(tb[1])}</span></button>`).join('');
-if(S.tab>3)S.tab=0;
+const TABS=[['assets/tanks.png','tab_hangar'],['assets/iconhank.png','tab_ops'],['assets/trophy.png','tab_rewards']];   // indices conservés : 0 Hangar, 1 Opérateurs, 2 Récompenses ; 3 = Paramètres (bouton #setBtn de l'en-tête)
+function render(){checkBpReset();
+if(S.hideOps===1&&S.tab===1)S.tab=0;
+if(!(S.tab>=0&&S.tab<=3))S.tab=0;
+const maxed=allOpsReallyMax();if(!maxed&&S.opsHideAsk){S.opsHideAsk=0;save()}
+if(!UI.m&&maxed&&!S.hideOps&&!S.opsHideAsk)UI.m={t:'h'};
+const nv=$('#nav');nv.className='fixed bottom-0 inset-x-0 grid '+(S.hideOps===1?'grid-cols-2':'grid-cols-3')+' bg-royal border-t-2 border-mag';
+nv.innerHTML=TABS.map((tb,i)=>[tb,i]).filter(([,i])=>!(i===1&&S.hideOps===1)).map(([tb,i])=>`<button onclick="S.tab=${i};UI.m=null;go()" class="py-2 ttl text-[9px] flex flex-col items-center justify-start gap-1 min-w-0 ${S.tab===i?'text-mand bg-night':'opacity-70'}"><span class="w-7 h-7 flex items-center justify-center"><img src="${tb[0]}" alt="" class="w-7 h-7 object-contain"></span><span class="leading-none">${t(tb[1])}</span></button>`).join('');
+const sb=$('#setBtn');if(sb){sb.innerHTML=GEAR;sb.className='p-1 '+(S.tab===3?'text-mand':'opacity-70');sb.setAttribute('aria-label',t('tab_settings'));sb.title=t('tab_settings')}
 document.documentElement.lang=S.lang;const ib=$('#infoBtn');if(ib){ib.setAttribute('aria-label',t('about_title'));ib.title=t('about_title')}
 $('#app').innerHTML=[vHangar,vOps,vEval,vSet][S.tab]();[,,upd3][S.tab]?.();renderModal()}
 function ioHtml(){return `<section class="card bev p-3 space-y-2">${hdr(t('backup'),'info_save')}<div class="flex gap-2"><button class="btn bev" onclick="expZip()">${t('export')}</button><button class="btn bev" onclick="pickFile('.zip',impZip)">${t('import')}</button></div></section>`}
@@ -383,25 +387,33 @@ const infoBtn=key=>`<button type="button" class="text-mand opacity-80 p-1 shrink
 const hdr=(title,key)=>`<div class="flex justify-between items-center"><h2 class="text-mand text-sm">${title}</h2>${infoBtn(key)}</div>`;
 const showInfo=key=>{UI.m={t:'n',k:key};render()};
 function infoHtml(k){return `<section class="card bev p-3 space-y-2 relative"><button class="absolute text-mag font-bold px-2 text-lg" style="top:6px;right:8px" onclick="closeM()" aria-label="${t('close')}">✕</button><h2 class="text-mand text-sm pr-8">${t(k+'_t')}</h2><p class="text-sm">${t(k+'_b')}</p></section>`}
-const aboutSec=(k,tk,bk)=>`<div class="border-t border-mag/40 pt-2 space-y-1"><button type="button" class="btn bev w-full text-xs text-left" onclick="toggleG('${k}')">${UI.g[k]?'▲':'▼'} ${t(tk)}</button>${UI.g[k]?`<p class="text-xs opacity-85 pt-1 leading-relaxed">${t(bk)}</p>`:''}</div>`;
 function aboutHtml(){return `<section class="card bev p-3 space-y-2 relative"><button class="absolute text-mag font-bold px-2 text-lg" style="top:6px;right:8px" onclick="closeM()" aria-label="${t('close')}">✕</button><h2 class="text-mand text-sm pr-8">${t('about_title')}</h2>
 <p class="text-xs font-bold">${t('about_copy')}</p>
 <p class="text-xs opacity-80 leading-relaxed">${t('about_desc')}</p>
 <p class="text-xs opacity-70">${t('about_ver')}</p>
-${aboutSec('philo','about_sec_philo','about_body_philo')}
-${aboutSec('favs','about_sec_favs','about_body_favs')}
-${aboutSec('math','about_sec_math','about_body_math')}</section>`}
+<div class="border-t border-mag/40 pt-2 space-y-1 text-xs"><div class="font-bold">${t('about_contact')}</div>
+<div class="flex justify-between gap-2"><span>${t('contact_nick')}</span><b class="text-mand">Kayden</b></div>
+<div class="flex justify-between gap-2"><span>${t('contact_yt')}</span><a class="text-mand underline break-all text-right" href="https://youtube.com/@kayden-x4x" target="_blank" rel="noopener noreferrer">youtube.com/@kayden-x4x</a></div>
+<div class="flex justify-between gap-2"><span>${t('contact_mail')}</span><a class="text-mand underline break-all text-right" href="mailto:kayden-tank-a-boom.customer234@aleeas.com">kayden-tank-a-boom.customer234@aleeas.com</a></div></div>
+<button type="button" class="w-full text-xs opacity-60 underline pt-1" onclick="openM('u')">${t('notes_btn')}</button></section>`}
+function notesHtml(){return `<section class="card bev p-3 space-y-2 relative"><button class="absolute text-mag font-bold px-2 text-lg" style="top:6px;right:8px" onclick="closeM()" aria-label="${t('close')}">✕</button><h2 class="text-mand text-sm pr-8">${t('notes_title')}</h2><ul class="list-disc pl-4 text-sm space-y-1">${t('notes_body').split('\n').map(l=>`<li>${l}</li>`).join('')}</ul><button class="btn bev w-full" onclick="openM('i')">${t('back')}</button></section>`}
+/* ---- Masquage de l'onglet Opérateurs ---- */
+function hideAskHtml(){return `<section class="card bev p-3 space-y-3"><h2 class="text-mand text-sm">${t('tab_ops')}</h2><p class="text-sm">${t('hide_ops_ask')}</p><div class="flex gap-2"><button type="button" class="btn bev flex-1" onclick="hideAsk(0)">${t('no')}</button><button type="button" class="btn bev flex-1" style="background:#ff8a1f;color:#070e3a" onclick="hideAsk(1)">${t('yes')}</button></div></section>`}
+function hideAsk(y){if(y){S.hideOps=1;if(S.tab===1)S.tab=0}else S.opsHideAsk=1;UI.m=null;go()}
+function setHideOps(v){S.hideOps=v?1:0;if(!v)S.opsHideAsk=1;if(S.hideOps&&S.tab===1)S.tab=0;go()}
+function opsTabHtml(){return `<section class="card bev p-3 space-y-2"><h2 class="text-mand text-sm">${t('tab_ops')}</h2><label class="flex items-center gap-2 text-sm"><input type="checkbox" ${S.hideOps?'checked':''} onchange="setHideOps(this.checked)"> ${t('hide_ops_opt')}</label></section>`}
 function langHtml(){return `<section class="card bev p-3 space-y-2"><h2 class="text-mand text-sm">${t('language')}</h2><select onchange="setLang(this.value)" aria-label="${t('language')}">${Object.entries(LANG_META).map(([c,m])=>`<option value="${c}"${S.lang===c?' selected':''}>${m.name}</option>`).join('')}</select></section>`}
 function setLang(v){if(LANG_META.hasOwnProperty(v)){S.lang=v;go()}}
-function vSet(){return `<h1 class="ttl text-mand text-sm">${t('tab_settings')}</h1>${langHtml()}${dispHtml()}${bpSetHtml()}${ioHtml()}`}
+function vSet(){return `<h1 class="ttl text-mand text-sm">${t('tab_settings')}</h1>${langHtml()}${dispHtml()}${opsTabHtml()}${bpSetHtml()}${ioHtml()}`}
 function download(b,n){const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=n;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),2000)}
 function pickFile(acc,cb){const i=document.createElement('input');i.type='file';i.accept=acc;i.style.display='none';document.body.appendChild(i);i.onchange=()=>{const f=i.files[0];i.remove();if(f)cb(f)};i.click()}
 async function expZip(){if(typeof JSZip==='undefined'){alert(t('zip_missing'));return}try{const z=new JSZip();const chars=S.chars.map(({img,...r})=>{if(!img)return r;const f=`images/${r.id}.jpg`;z.file(f,img.split(',')[1],{base64:true});return{...r,imgFile:f}});z.file('data.json',JSON.stringify({...S,chars}));download(await z.generateAsync({type:'blob'}),'tank-a-boom-sauvegarde.zip')}catch(e){alert(t('export_fail')+e.message)}}
 async function impZip(f){if(typeof JSZip==='undefined'){alert(t('zip_missing'));return}try{const z=await JSZip.loadAsync(f);const df=z.file('data.json');if(!df)throw new Error('data.json absent');const o=JSON.parse(await df.async('string'));if(!Array.isArray(o.chars))throw new Error('format invalide');
 o.chars=await Promise.all(o.chars.map(async c=>{const{imgFile,...r}=c;if(imgFile&&z.file(imgFile)){return{...r,img:'data:image/jpeg;base64,'+await z.file(imgFile).async('base64')}}return{...r,img:r.img||null}}));
-S={...def(),...o};fixS();fixRes();fixInc();fixLang();fixStats();checkBpReset();go();alert(t('import_ok'))}catch(e){alert(t('import_fail')+e.message)}}
+S={...def(),...o};fixS();fixRes();fixInc();fixLang();fixStats();fixHide();checkBpReset();go();alert(t('import_ok'))}catch(e){alert(t('import_fail')+e.message)}}
 setInterval(()=>checkBpReset(Date.now(),true),15000);
-document.addEventListener('visibilitychange',()=>{if(!document.hidden)checkBpReset(Date.now(),true)});
+document.addEventListener('visibilitychange',()=>{if(document.hidden)touchSeen();else checkBpReset(Date.now(),true)});
+addEventListener('pagehide',touchSeen);
 render();
 /* ---- Cache des images : service worker (sw.js), nécessite HTTPS (GitHub Pages) ---- */
 if('serviceWorker' in navigator)addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));

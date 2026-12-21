@@ -27,7 +27,7 @@ const BP_REWARDS=[[1,0,1000,0,1],[4,4000,0,0,1],[6,0,1000,0,1],[9,4000,0,0,1],[1
 const DAILY_CAP=2000; // Plafond de farm : Crédits de combat gagnés par jour
 const CR_PER_FIGHT=180; // Crédits moyens gagnés par combat normal (indicatif)
 // Simulateur : combats par jour et minutes par match
-const SIM={act:5,min:4,extra:1}; // Valeurs par défaut : combats/jour, durée d'un match (min). « extra » = temps hors combat par match (matchmaking, transitions) : utilisé dans les calculs, non paramétrable.
+const SIM={act:5,min:3.5,extra:1}; // Valeurs par défaut : combats/jour, durée d'un match (min, fixe : 3 min 30). « extra » = temps hors combat par match (matchmaking, transitions) : utilisé dans les calculs, non paramétrable.
 // Réinitialisation du Battle Pass : 1er jeudi du mois à 9h (heure serveur, UTC+0), rectifiable dans Paramètres.
 // Bonus à l'activation du Battle Pass VIP niv2 : [Crédits, Crédits d'amél., Hypercrédits]
 const BP_V2=[20000,10000,50];
